@@ -5,8 +5,21 @@
  * @package ChronoArchive
  */
 
-if ( ! defined( 'WP_CLI' ) || ! WP_CLI || 'chronoarchive-stable-transition' !== get_option( 'blogname' ) || 'http://localhost:8096' !== get_option( 'home' ) ) {
+if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
     exit( 2 );
+}
+
+$home = wp_parse_url( get_option( 'home' ) );
+if ( 'chronoarchive-stable-transition' !== get_option( 'blogname' ) ||
+    'http' !== ( $home['scheme'] ?? '' ) ||
+    ! in_array( ( $home['host'] ?? '' ), array( 'localhost', '127.0.0.1' ), true ) ||
+    ! in_array( ( $home['port'] ?? 80 ), array( 80, 8096 ), true ) ||
+    ! in_array( ( $home['path'] ?? '' ), array( '', '/' ), true ) ) {
+    WP_CLI::error( 'Expected a dedicated ChronoArchive loopback transition site.' );
+}
+if ( 'guard' === $args[0] ) {
+    WP_CLI::log( 'PASS: disposable transition site guard' );
+    return;
 }
 
 $options = array(

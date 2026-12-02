@@ -11,10 +11,10 @@ plugins="$wp_path/wp-content/plugins"
 wp=(php "$wp_cli" --path="$wp_path")
 backup=$(mktemp -d)
 trap 'rm -rf -- "$backup"' EXIT
+trap 'printf "Migration test stopped at line %s\n" "$LINENO" >&2' ERR
 
 # Fail before touching anything on an existing site or a case-insensitive filesystem.
-test "$("${wp[@]}" option get blogname)" = chronoarchive-stable-transition
-test "$("${wp[@]}" option get home)" = http://localhost:8096
+"${wp[@]}" --skip-plugins --skip-themes eval-file "$fixture" guard
 test ! -e "$plugins/ChronoArchive"
 test ! -e "$plugins/chronoarchive"
 mkdir "$backup/ChronoArchive"

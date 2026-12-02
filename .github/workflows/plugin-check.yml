@@ -22,7 +22,7 @@ jobs:
     name: Official Plugin Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
@@ -34,6 +34,7 @@ jobs:
         with:
           build-dir: './'
           slug: chronoarchive
+          repo-token: '' # Reports and annotations use read-only CI.
           strict: 'true'
           exclude-directories: 'tests,docs,scripts,.github'
           exclude-files: '.gitignore,.gitattributes,.github/workflows/wordpress-integration.yml,.github/workflows/static-checks.yml'
