@@ -667,6 +667,8 @@ $GLOBALS['wp_the_query'] = $main_backup;
 // WordPress normally stores 0–6 for start_of_week. A corrupted/legacy
 // value must use the same Monday fallback in both link generation and
 // incoming weekly URL validation; otherwise valid links yield zero posts.
+update_option( 'start_of_week', 1 );
+$monday_weekly = do_shortcode( '[chronoarchive type="weekly" limit="60"]' );
 update_option( 'start_of_week', 7 );
 $invalid_start_week = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
     'type' => 'weekly', 'echo' => 0,
@@ -674,7 +676,7 @@ $invalid_start_week = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
 $assert( 'Invalid start_of_week uses Monday for generated weekly links',
     false !== strpos( $invalid_start_week, 'chrono_week=2019-12-30' ) );
 $assert( 'Invalid start_of_week uses Monday for the weekly labels',
-    $weekly === do_shortcode( '[chronoarchive type="weekly" limit="60"]' ) );
+    $monday_weekly === do_shortcode( '[chronoarchive type="weekly" limit="60"]' ) );
 $fallback_week_query = new WP_Query();
 $GLOBALS['wp_the_query'] = $fallback_week_query;
 $fallback_week_query->parse_query( array( 'year' => 2019, 'chrono_week' => '2019-12-30' ) );
