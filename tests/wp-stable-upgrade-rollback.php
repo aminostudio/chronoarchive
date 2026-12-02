@@ -10,11 +10,13 @@ if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
 }
 
 $home = wp_parse_url( get_option( 'home' ) );
+$home_path = untrailingslashit( $home['path'] ?? '' );
 if ( 'chronoarchive-stable-transition' !== get_option( 'blogname' ) ||
     'http' !== ( $home['scheme'] ?? '' ) ||
     ! in_array( ( $home['host'] ?? '' ), array( 'localhost', '127.0.0.1' ), true ) ||
     ! in_array( ( $home['port'] ?? 80 ), array( 80, 8096 ), true ) ||
-    ! in_array( ( $home['path'] ?? '' ), array( '', '/' ), true ) ) {
+    // Recent WP-CLI versions may add the install directory to a loopback URL.
+    ! in_array( $home_path, array( '', '/' . wp_basename( ABSPATH ) ), true ) ) {
     WP_CLI::error( 'Expected a dedicated ChronoArchive loopback transition site.' );
 }
 if ( 'guard' === $args[0] ) {
