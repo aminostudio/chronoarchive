@@ -1,4 +1,3 @@
-<!-- ChronoArchive · public project landing. No runtime plugin code is published on main until release gates pass. -->
 <p align="center">
   <img src="./assets/chronoarchive-banner.svg" alt="ChronoArchive — A better view of WordPress history, by Amino Studio." width="100%" />
 </p>
@@ -6,7 +5,7 @@
 <p align="center"><strong>Chronological archives for WordPress, redesigned with care for compatibility, accessibility and security.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/aminostudio/chronoarchive/pull/10">Development</a> ·
+  <a href="https://github.com/aminostudio/chronoarchive/compare/main...release/2.1.0-rc.1">Release candidate</a> ·
   <a href="https://github.com/aminostudio/chronoarchive/issues">Issues &amp; roadmap</a> ·
   <a href="https://github.com/aminostudio/chronoarchive/actions">Quality checks</a> ·
   <a href="https://aminostudio.fr/">Amino/STUDIO</a>
@@ -18,20 +17,22 @@
 
 **ChronoArchive** is an independently maintained GPL fork of **Annual Archive** by Twinpictures. The project modernizes a familiar WordPress feature: navigating published content across time.
 
-The development version supports **yearly, monthly, weekly, daily and decade archives**, alongside alphabetical and post-by-post listings. It provides shortcodes, a classic widget, public custom-post-type support where applicable, and keyboard-friendly select navigation.
+ChronoArchive supports **yearly, monthly, weekly, daily and decade archives**, alongside alphabetical and post-by-post listings. It provides shortcodes, a classic widget, public custom-post-type support where applicable, and keyboard-friendly select navigation.
 
-### Development preview
+### Shortcodes
 
 ```text
 [chronoarchive type="yearly" show_post_count="1"]
 [chronoarchive type="decade" order="ASC"]
 [chronoarchive type="weekly" limit="10"]
 [chronoarchive type="monthly" format="option" select_text="Choose a month"]
+[chronoarchive type="alpha" limit="20"]
+[chronoarchive type="postbypost" limit="20"]
 ```
 
-Legacy `[archives]` and `[arcpromat]` aliases are retained in the development code.
+Existing `[archives]` and `[arcpromat]` shortcodes remain supported.
 
-> **⚠️ Not ready for production.** ChronoArchive is in **2.1.0-beta1 development**. The `main` branch currently contains this project landing page, **not an installable plugin release**. WordPress.org review, release packaging, SQL improvements and the final inherited-vulnerability audit are outstanding. Do not install source snapshots on production websites.
+> **2.1.0 release candidate.** Follow the [WordPress.org checklist and LAB acceptance procedure](docs/HANDOFF-RELEASE-2.1.0.md) before distribution. The candidate ZIP is available through the release candidate’s GitHub Actions checks.
 
 ### How we're building it
 
@@ -43,16 +44,14 @@ Legacy `[archives]` and `[arcpromat]` aliases are retained in the development co
 | Quality | Automated PHP and JavaScript tests, real WordPress and multisite CI, HTTP archive checks |
 | Transparency | Open issues, documented blockers and reviewable pull requests |
 
-**Source under review:** [integrated security branch and PR #10](https://github.com/aminostudio/chronoarchive/pull/10). This is an audit trail, not a completed security guarantee.
+The [integrated security review](https://github.com/aminostudio/chronoarchive/pull/10) documents the earlier changes. The [release gates](docs/RELEASE-GATES.md) describe the checks to run before submitting the packaged plugin.
 
 **Current release gates:** [Security audit #2](https://github.com/aminostudio/chronoarchive/issues/2) · [WordPress.org metadata #3](https://github.com/aminostudio/chronoarchive/issues/3) · [SQL and integration #4](https://github.com/aminostudio/chronoarchive/issues/4).
 
-We intentionally separate **passing tests** from **approval to release**. A green development job never overrides unresolved Plugin Check findings.
+WordPress.org approval follows technical validation and requires a separate submission.
 
 ### Provenance and license
 
-ChronoArchive is a **GPL-2.0-or-later** project based on **Annual Archive**, originally by **Twinpictures** and contributors. Inherited credits and third-party license notices are preserved in the [development source](https://github.com/aminostudio/chronoarchive/tree/develop/import-lab-beta1). This is an independent fork, not an official continuation endorsed by the original authors.
+ChronoArchive is a **GPL-2.0-or-later** project based on **Annual Archive**, originally by **Twinpictures** and contributors. Inherited credits and third-party license notices are preserved in the [distribution notice](docs/NOTICE.md) and inherited source files.
 
-Maintained by **[Amino/STUDIO](https://aminostudio.fr/)**. For vulnerabilities, use a **private security report**, not a public exploit issue.
-
-<sub>Built for clear code, responsible releases, and useful WordPress archives.</sub>
+Maintained by **[Amino/STUDIO](https://aminostudio.fr/)**. See the [security policy](SECURITY.md) for private vulnerability reporting.

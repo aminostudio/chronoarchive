@@ -1,0 +1,56 @@
+name: WordPress.org submission entry gate
+
+# Distinguish the WordPress.org automatic pre-submission Plugin Repo checks
+# from the independent ALL-category security/performance advisory scan.
+# These categories answer different questions: do NOT hide the latter.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chrono-wporg-entry-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plugin-repository-entry:
+    name: Official Plugin Check · plugin_repo category · exact stable ZIP
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Validate stable release metadata and archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check-release-metadata.py --release
+          version=$(sed -n 's/^Version:[[:space:]]*//p' chronoarchive.php | head -1)
+          archive="chronoarchive-$version.zip"
+          python3 scripts/build-wporg-zip.py --release --output "dist/$archive"
+          mkdir -p dist/wporg-entry
+          unzip -q "dist/$archive" -d dist/wporg-entry
+          test -f dist/wporg-entry/chronoarchive/chronoarchive.php
+          test -f dist/wporg-entry/chronoarchive/readme.txt
+          unzip -t "dist/$archive"
+          {
+            echo "## Plugin Repo category · exact ZIP"
+            printf -- '- Commit `%s`\n' "$(git rev-parse HEAD)"
+            printf -- '- SHA256 `%s`\n' "$(sha256sum "dist/$archive" | cut -d ' ' -f1)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check mandatory WordPress.org Plugin Repo category
+        uses: wordpress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1
+        with:
+          build-dir: './dist/wporg-entry/chronoarchive'
+          slug: chronoarchive
+          repo-token: '' # Reports and annotations use read-only CI.
+          categories: plugin_repo
+          strict: 'true'
+      - name: Verify the official Plugin Repo report
+        run: python3 scripts/verify-pcp-findings.py "$RUNNER_TEMP/plugin-check-results.txt"
