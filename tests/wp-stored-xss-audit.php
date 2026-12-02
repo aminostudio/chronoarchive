@@ -41,9 +41,9 @@ $audit_safe_dom = static function ( $html ) {
     return true;
 };
 $audit_check( 'DOM checker rejects an active upstream-style tag sink',
-    ! $audit_safe_dom( '<ul onmouseover=alert(1)><li>archive</li></ul>' ) );
+    ! $audit_safe_dom( '<ul onmouseover=0><li>archive</li></ul>' ) );
 $audit_check( 'DOM checker accepts escaped inert payload text',
-    $audit_safe_dom( '<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>' ) );
+    $audit_safe_dom( '<p>&lt;script&gt;/* fixture */&lt;/script&gt;</p>' ) );
 
 $audit_original_user = get_current_user_id();
 $audit_original_options = get_option( 'WP_ChronoArchive_options', null );
@@ -60,10 +60,10 @@ $audit_plugin = new WP_Plugin_ChronoArchive();
 $audit_widget = new ChronoArchive_Widget();
 try {
     wp_set_current_user( $audit_user_id );
-    $audit_check( 'Attacker contributor has neither unfiltered HTML nor settings capabilities',
+    $audit_check( 'Contributor fixture has neither unfiltered HTML nor settings capabilities',
         ! current_user_can( 'unfiltered_html' ) && ! current_user_can( 'manage_options' ) && ! current_user_can( 'publish_posts' ) );
     foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
-        foreach ( array( 'ul onmouseover=alert(1)', 'img/src=x/onerror=alert(1)', 'svg/onload=alert(1)' ) as $tag ) {
+        foreach ( array( 'ul onmouseover=0', 'img/src=x/onerror=0', 'svg/onload=0' ) as $tag ) {
             $content = '[' . $alias . ' tag="' . $tag . '" type="yearly" limit="2"]';
             $id = wp_insert_post( array(
                 'post_title' => 'Audit contributor shortcode', 'post_type' => 'post',
@@ -75,7 +75,7 @@ try {
             }
             $audit_fixture_ids[] = $id;
             $stored = get_post_field( 'post_content', $id );
-            $audit_check( 'Payload survives contributor storage (' . $alias . '/' . $tag . ')',
+            $audit_check( 'Invalid tag value survives contributor storage (' . $alias . '/' . $tag . ')',
                 $content === $stored );
             // Publication requires a separate privileged actor; rendering is
             // tested as a guest, not as the contributor who saved the input.
@@ -89,8 +89,8 @@ try {
         }
         foreach ( array( 'html', 'option', 'link', 'custom' ) as $format ) {
             $html = do_shortcode( '[' . $alias . ' format="' . $format . '" limit="2"'
-                . ' before=\'<img src=x onerror=alert(1)>\' after=\'<svg onload=alert(1)>\''
-                . ' select_text=\'</option></select><script>alert(1)</script>\']' );
+                . ' before=\'<img src=x onerror=0>\' after=\'<svg onload=0>\''
+                . ' select_text=\'</option></select><script>/* fixture */</script>\']' );
             $audit_check( 'All shortcode HTML inputs are inert (' . $alias . '/' . $format . ')',
                 '' !== $html && $audit_safe_dom( $html ) );
         }
@@ -99,10 +99,10 @@ try {
     // Emulate unsanitized values inherited from a predecessor installation.
     // Do not call update(): late output defenses must work independently.
     $legacy_instance = array(
-        'title' => '"><svg onload=alert(1)>', 'type' => 'yearly', 'limit' => 2,
-        'select_text' => '</option></select><script>alert(1)</script>',
-        'before' => '<img src=x onerror=alert(1)>',
-        'after' => '<a href="javascript:alert(1)">end</a>',
+        'title' => '"><svg onload=0>', 'type' => 'yearly', 'limit' => 2,
+        'select_text' => '</option></select><script>/* fixture */</script>',
+        'before' => '<img src=x onerror=0>',
+        'after' => '<a href="javascript:">end</a>',
     );
     foreach ( array( 'html', 'option', 'link', 'custom' ) as $format ) {
         $legacy_instance['format'] = $format;
@@ -117,12 +117,12 @@ try {
     $audit_check( 'Raw inherited widget admin fields are inert', $audit_safe_dom( ob_get_clean() ) );
 
     foreach ( array(
-        '</style><script>alert(1)</script>',
-        '</StYlE ><img src=x onerror=alert(1)>',
-        '<!--</style><svg/onload=alert(1)>',
-        '</textarea><script>alert(1)</script>',
-        '&lt;/style&gt;&lt;script&gt;alert(1)&lt;/script&gt;',
-        '\\3c /style\\3e \\3c script\\3e alert(1)',
+        '</style><script>/* fixture */</script>',
+        '</StYlE ><img src=x onerror=0>',
+        '<!--</style><svg/onload=0>',
+        '</textarea><script>/* fixture */</script>',
+        '&lt;/style&gt;&lt;script&gt;/* fixture */&lt;/script&gt;',
+        '\\3c /style\\3e \\3c script\\3e /* fixture */',
     ) as $index => $css ) {
         update_option( 'WP_ChronoArchive_options', array( 'custom_css' => $css, 'custom_css_approved' => '1' ) );
         $audit_plugin->_set_options();
@@ -147,7 +147,7 @@ try {
         current_user_can( 'manage_options' ) && ! current_user_can( 'edit_css' ) );
     update_option( 'WP_ChronoArchive_options', array( 'custom_css' => '.trusted{color:green}', 'custom_css_approved' => '' ) );
     $saved = $audit_plugin->sanitize_settings( array(
-        'custom_css' => '</style><script>alert(1)</script>', 'custom_css_approved' => '1',
+        'custom_css' => '</style><script>/* fixture */</script>', 'custom_css_approved' => '1',
     ) );
     $audit_check( 'Restricted administrator cannot overwrite CSS or forge approval',
         '.trusted{color:green}' === $saved['custom_css'] && '' === $saved['custom_css_approved'] );

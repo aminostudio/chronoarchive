@@ -12,7 +12,7 @@ Browse WordPress posts by year, month, week, day or decade using shortcodes or a
 
 == Description ==
 
-ChronoArchive creates chronological archive lists for WordPress posts and supported public custom post types. Developed and maintained by Amino Studio.
+ChronoArchive creates chronological archive lists for WordPress posts and supported public custom post types. It is developed and maintained by Amino Studio, based on Annual Archive by Twinpictures and its contributors. See the included provenance and license notices in `docs/NOTICE.md` and `LICENSE`.
 
 Supported archive modes:
 
@@ -38,9 +38,9 @@ Examples:
 
 `[chronoarchive type="monthly" format="option" select_text="Choose a month"]`
 
-**Security:** ChronoArchive validates shortcode attributes, restricts custom CSS settings, escapes output and limits archive SQL to registered public post types. To report a possible security vulnerability, use the private maintainer contact below. Review your theme and existing archive URLs when upgrading.
+ChronoArchive validates shortcode and widget settings, restricts custom CSS and queries published posts from supported public post types through WordPress. To report a possible security vulnerability, use the private maintainer contact below.
 
-Source code, release blockers and bug reports: https://github.com/aminostudio/chronoarchive
+Source code and bug reports: https://github.com/aminostudio/chronoarchive
 
 == Installation ==
 
@@ -92,12 +92,12 @@ Amino Studio develops and maintains ChronoArchive. The project repository contai
 
 = 2.1.0 =
 
-* First stable-version release candidate with archive lists by year, month, week, day, decade and post title.
+* First stable version with archive lists by year, month, week, day, decade and post title.
 * Shortcode `[chronoarchive]`, compatibility aliases `[archives]` and `[arcpromat]`, and classic widget.
 * Configurable defaults, administration dashboard, shortcode builder, CSS controls and public custom post types.
 * Input validation, late escaping, archive link navigation and compatibility improvements.
-* Moved grouped archives to native paginated WP_Query, replacing raw SQL aggregation. Custom legacy SQL-fragment filters now fail closed if they modify query fragments; migrate to scoped WordPress post query hooks.
-* Verified reproducible WordPress.org ZIP packaging and real WordPress/PHP/browser test coverage.
+* Grouped archives use paginated WordPress queries. Migrate custom legacy SQL-fragment filters to scoped WordPress post query hooks.
+* Archive cache respects native WordPress query restrictions. Weekly URLs remain usable if the saved week-start setting is out of range.
 
 = 2.1.0-beta3 =
 

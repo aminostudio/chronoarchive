@@ -1,0 +1,92 @@
+name: Stable upgrade and rollback
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chrono-stable-upgrade-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upgrade:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
+    name: 2.1.0-${{ matrix.beta }} → stable → 2.1.0-${{ matrix.beta }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Imported LAB beta1 and the documented beta2/beta3 package builds.
+          - beta: beta1
+            ref: e726b6cf3fdfeba602a007f6d15bf4e47e2db5f9
+          - beta: beta2
+            ref: 1bfc329bb736137cc7082183c13ab5d271c4837b
+          - beta: beta3
+            ref: c3fa883eaf2218609607ede378b0e4607f6d8d8e
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: chrono-test-only
+          MARIADB_DATABASE: chronoarchive_transition
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mariadb-admin ping -h 127.0.0.1 -u root -pchrono-test-only"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: lab-baseline
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mysqli, mbstring, zip, dom
+          coverage: none
+      - name: Build exact stable ZIP and pinned LAB baseline
+        shell: bash
+        env:
+          BETA: ${{ matrix.beta }}
+          BETA_REF: ${{ matrix.ref }}
+        run: |
+          set -euo pipefail
+          test "$(git -C lab-baseline rev-parse HEAD)" = "$BETA_REF"
+          echo "Stable commit: $(git rev-parse HEAD)"
+          echo "LAB baseline source: $BETA_REF"
+          python3 scripts/build-wporg-zip.py --release --output "$RUNNER_TEMP/chronoarchive-2.1.0.zip"
+          bash tests/build-lab-baseline.sh lab-baseline "$BETA" "$RUNNER_TEMP/chronoarchive-lab.zip"
+      - name: Install disposable WordPress on MariaDB
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 \
+            https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar \
+            --output "$RUNNER_TEMP/wp-cli.phar"
+          wp=(php "$RUNNER_TEMP/wp-cli.phar" --path="$RUNNER_TEMP/chrono-upgrade")
+          "${wp[@]}" core download --skip-content
+          "${wp[@]}" config create --dbname=chronoarchive_transition --dbuser=root \
+            --dbpass=chrono-test-only --dbhost=127.0.0.1:3306
+          "${wp[@]}" core install --url=http://localhost:8096 --title=chronoarchive-stable-transition \
+            --admin_user=ci_admin --admin_password=disposable-ci-only \
+            --admin_email=ci@example.test --skip-email
+          "${wp[@]}" core version
+          php -v
+          "${wp[@]}" eval 'global $wpdb; echo $wpdb->db_server_info(), PHP_EOL;'
+      - name: Install LAB beta, upgrade to the stable ZIP, and restore the beta
+        shell: bash
+        env:
+          BETA: ${{ matrix.beta }}
+        run: |
+          bash tests/test-stable-upgrade-rollback.sh "$RUNNER_TEMP/chrono-upgrade" \
+            "$RUNNER_TEMP/wp-cli.phar" "$RUNNER_TEMP/chronoarchive-2.1.0.zip" \
+            "$RUNNER_TEMP/chronoarchive-lab.zip" "$BETA"

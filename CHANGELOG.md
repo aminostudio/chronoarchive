@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0
+
+- Replace direct archive SQL with paginated native WP_Query and retain native post restrictions.
+- Preserve historical shortcode aliases, classic widgets and saved options across the lowercase plugin directory upgrade.
+- Align weekly archive dates, labels and URLs with the configured week start and preserve site-specific settings on multisite.
+- Harden shortcode and widget rendering, settings and custom CSS output.
+- Provide reproducible WordPress.org packaging and strict release checks.
+
 ## 2.1.0-beta2 (integration candidate, NOT deployed or stable)
 
 - Security and permissions: type-safe shortcode/widget inputs, multisite CSS approval and late output escaping.

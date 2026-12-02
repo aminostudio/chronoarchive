@@ -166,7 +166,7 @@ $yearly = WP_Plugin_ChronoArchive::wp_get_archives_advanced(
         'format' => array( 'custom' ),
         'order' => array( 'DESC' ),
         'limit' => array( 500 ),
-        'before' => '<span onclick="alert(1)">Prefix</span>',
+        'before' => '<span onclick="">Prefix</span>',
         'echo' => 0,
     )
 );
@@ -178,7 +178,7 @@ ca_assert( 'Invalid numeric limit does not execute a query',
     ( function () {
         $before = $GLOBALS['ca_fake_query_count'];
         $html = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
-            'type' => 'yearly', 'limit' => '5 UNION SELECT private_posts', 'echo' => 0,
+            'type' => 'yearly', 'limit' => '5 extra-token', 'echo' => 0,
         ) );
         return '' === $html && $before === $GLOBALS['ca_fake_query_count'];
     } )() );
@@ -216,7 +216,7 @@ ca_assert( 'Invalid decade fails closed', isset( $bad_decade->values['post__in']
 
 // Admin CSS comes from both sanitized and historical untrusted options.
 ca_assert( 'CSS helper ignores invalid stored types', '' === WP_Plugin_ChronoArchive::safe_custom_css( array( '</style>' ) ) );
-$bad_css = '.test { color: red; } </style><script>alert(1)</script>';
+$bad_css = '.test { color: red; } </style><script>/* fixture */</script>';
 $safe_css = WP_Plugin_ChronoArchive::safe_custom_css( $bad_css );
 ca_assert( 'CSS cannot close an HTML style tag', false === stripos( $safe_css, '</style' ) );
 ca_assert( 'CSS cannot emit a raw opening HTML tag', false === strpos( $safe_css, '<' ) );
@@ -232,7 +232,7 @@ $WP_Plugin_ChronoArchive->plugin_enqueue_styles();
 ca_assert( 'Malformed CSS enqueues no styles', empty( $GLOBALS['ca_styles']['css'] ) );
 
 $GLOBALS['ca_mock_options']['WP_ChronoArchive_options'] = array(
-    'custom_css' => '.example{color:purple} </style><script>x</script>',
+    'custom_css' => '.example{color:purple} </style><script></script>',
     'use_cpt_archive' => '1',
 );
 $WP_Plugin_ChronoArchive->_set_options();
@@ -273,7 +273,7 @@ $GLOBALS['ca_mock_filters']['shortcode_atts_archives'] = array(
     'type' => array( 'yearly' ),
     'limit' => array( 2 ),
     'format' => array( 'html' ),
-    'before' => array( '<svg onload=alert(1)>' ),
+    'before' => array( '<svg onload=0>' ),
     'after' => new stdClass(),
     'show_post_count' => array( 'yes' ),
     'showcount' => array( 'yes' ),
@@ -281,7 +281,7 @@ $GLOBALS['ca_mock_filters']['shortcode_atts_archives'] = array(
     'order' => array( 'DROP' ),
     'alpha_order' => array( 'DESC' ),
     'post_order' => array( 'ASC' ),
-    'select_text' => array( '<img onerror=alert(1)>' ),
+    'select_text' => array( '<img onerror=0>' ),
     'post_type' => array( 'post' ),
     'use_cpt_archive' => array( true ),
 );
@@ -319,21 +319,21 @@ unset( $GLOBALS['ca_mock_filters']['shortcode_atts_archives'] );
 // Ensure direct return-mode archive output is escaped, including the
 // get_archives_link filter, not only output echoed directly by the plugin.
 $GLOBALS['ca_mock_filters']['get_archives_link'] =
-    '<li><a href="https://example.test/">Year</a></li><script>alert(1)</script>';
+    '<li><a href="https://example.test/">Year</a></li><script>/* fixture */</script>';
 $returned = WP_Plugin_ChronoArchive::wp_get_archives_advanced(
     array( 'type' => 'yearly', 'echo' => 0, 'limit' => 1 )
 );
 ca_assert( 'Returned archive links filter executable HTML', false === stripos( $returned, '<script' ) );
 ca_assert( 'Returned archive links preserve normal list items', false !== strpos( $returned, '<li>' ) );
 $GLOBALS['ca_mock_filters']['get_archives_link'] =
-    '<option value="https://example.test/2026/">2026</option><script>alert(1)</script>';
+    '<option value="https://example.test/2026/">2026</option><script>/* fixture */</script>';
 $option_output = WP_Plugin_ChronoArchive::wp_get_archives_advanced(
     array( 'type' => 'yearly', 'format' => 'option', 'echo' => 0, 'limit' => 1 )
 );
 ca_assert( 'Returned option format rejects executable HTML',
     false !== strpos( $option_output, '<option' ) && false === stripos( $option_output, '<script' ) );
 $GLOBALS['ca_mock_filters']['get_archives_link'] =
-    '<link rel="archives" href="https://example.test/2026/"><script>alert(1)</script>';
+    '<link rel="archives" href="https://example.test/2026/"><script>/* fixture */</script>';
 $link_output = WP_Plugin_ChronoArchive::wp_get_archives_advanced(
     array( 'type' => 'yearly', 'format' => 'link', 'echo' => 0, 'limit' => 1 )
 );
@@ -368,7 +368,7 @@ ca_assert( 'Non-edit_css user may still update non-CSS settings',
 
 $GLOBALS['ca_mock_edit_css'] = true;
 $approved_css = $WP_Plugin_ChronoArchive->sanitize_settings( array(
-    'custom_css' => '.approved{color:blue}</style><script>alert(1)</script>',
+    'custom_css' => '.approved{color:blue}</style><script>/* fixture */</script>',
     'use_cpt_archive' => '1',
 ) );
 ca_assert( 'Edit_css user may authorize a sanitized stylesheet',

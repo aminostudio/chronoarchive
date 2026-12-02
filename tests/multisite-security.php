@@ -46,6 +46,33 @@ if ( null === $subsite_id ) {
 $super_id = 1;
 $check( 'Network super administrator is configured', is_super_admin( $super_id ) );
 
+$plugin = new WP_Plugin_ChronoArchive();
+$main_css = '.main-site{color:navy}';
+update_option( 'WP_ChronoArchive_options', array(
+    'custom_css' => $main_css,
+    'custom_css_approved' => '1',
+    'default_format' => 'option',
+    'default_select_text' => 'Main site selector',
+) );
+$plugin->_set_options();
+$check( 'Main site uses its own shortcode defaults', false !== strpos(
+    do_shortcode( '[chronoarchive]' ), 'Main site selector'
+) );
+switch_to_blog( $subsite_id );
+$check( 'Switching sites does not copy main site options or CSS approval',
+    '' === $plugin->options['custom_css'] &&
+    '' === $plugin->options['custom_css_approved'] &&
+    false === strpos( do_shortcode( '[chronoarchive]' ), '<select' ) );
+$plugin->plugin_enqueue_styles();
+$check( 'Switched subsite does not enqueue the main site CSS',
+    ! wp_style_is( 'chronoarchive-custom', 'enqueued' ) );
+restore_current_blog();
+$check( 'Restoring the main site reloads its own defaults and CSS',
+    $main_css === $plugin->options['custom_css'] &&
+    '1' === $plugin->options['custom_css_approved'] &&
+    false !== strpos( do_shortcode( '[chronoarchive]' ), 'Main site selector' ) );
+delete_option( 'WP_ChronoArchive_options' );
+
 $subadmin = wp_insert_user( array(
     'user_login' => 'ca_ci_subadmin',
     'user_pass' => wp_generate_password( 36 ),
@@ -65,11 +92,11 @@ $check( 'Subsite administrator can manage options', current_user_can( 'manage_op
 $check( 'Subsite administrator cannot edit unfiltered CSS', ! current_user_can( 'edit_css' ) );
 
 $legacy_css = '.legacy{color:teal}';
-update_option( 'WP_ChronoArchive_options', array(
+update_option( 'ChronoArchiveoptions', array(
     'custom_css' => $legacy_css,
     'use_cpt_archive' => '1',
 ) );
-$plugin = new WP_Plugin_ChronoArchive();
+$plugin->_set_options();
 $plugin->plugin_enqueue_styles();
 $check( 'Legacy unapproved network CSS is not loaded',
     ! wp_style_is( 'chronoarchive-custom', 'enqueued' ) );
@@ -85,6 +112,9 @@ $check( 'Subsite admin cannot forge CSS approval',
     '' === $submitted['custom_css_approved'] );
 $check( 'Non-CSS options remain editable',
     '' === $submitted['use_cpt_archive'] );
+update_option( 'WP_ChronoArchive_options', $submitted );
+$check( 'First save preserves CSS loaded from the historic option key',
+    $legacy_css === get_option( 'WP_ChronoArchive_options' )['custom_css'] );
 
 ob_start();
 $plugin->options_page();
@@ -140,6 +170,7 @@ $check( 'Later restricted save preserves CSS and approval',
     '1' === $forged['custom_css_approved'] );
 
 delete_option( 'WP_ChronoArchive_options' );
+delete_option( 'ChronoArchiveoptions' );
 restore_current_blog();
 
 printf( "\nMultisite authorization: %d passed, %d failed.\n", $passes, $failures );

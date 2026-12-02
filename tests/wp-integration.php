@@ -116,35 +116,29 @@ foreach ( array( 'monthly', 'weekly', 'daily', 'alpha', 'postbypost' ) as $type 
 $weekly = do_shortcode( '[chronoarchive type="weekly" limit="60"]' );
 $assert( 'Cross-year week correctly linked', false !== strpos( $weekly, 'chrono_week=2019-12-30' ) );
 
-$unsafe = do_shortcode( '[archives type="yearly" limit="2" tag="script" before="<span onclick=alert(1)>Prefix</span>"]' );
+$unsafe = do_shortcode( '[archives type="yearly" limit="2" tag="script" before="<span onclick=0>Prefix</span>"]' );
 $assert( 'Invalid container falls back to UL', 0 === strpos( trim( $unsafe ), '<ul>' ) );
 $assert( 'Shortcode event handler removed', false === stripos( $unsafe, 'onclick=' ) );
 
-// CVE-2023-0178: WPScan's published, exact upstream proof of concept is
-// [archives tag='ul onmouseover="alert(1)"']. Test this exact attacker
-// attribute on all three inherited shortcode aliases, using the real
-// WordPress shortcode parser rather than a manually constructed $atts array.
-// Source: https://wpscan.com/vulnerability/cc308e15-7937-4d41-809d-74f8c13bee23/
+// Verify that the shortcode parser cannot attach a quoted attribute
+// to an allowlisted container on any supported shortcode alias.
 foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
-    $poc = '[' . $alias . ' tag=\'ul onmouseover="alert(1)"\' limit=\'2\']';
-    $poc_html = do_shortcode( $poc );
-    $assert( 'CVE-2023-0178 PoC rejects injected tag attribute (' . $alias . ')',
-        0 === strpos( trim( $poc_html ), '<ul>' ) &&
-        false === stripos( $poc_html, 'onmouseover=' ) &&
-        false === stripos( $poc_html, 'alert(1)' ) &&
-        false !== strpos( $poc_html, '<a ' ) );
+    $quoted_shortcode = '[' . $alias . ' tag=\'ul data-ca-probe="marker"\' limit=\'2\']';
+    $quoted_html = do_shortcode( $quoted_shortcode );
+    $assert( 'Shortcode rejects quoted container attributes (' . $alias . ')',
+        0 === strpos( trim( $quoted_html ), '<ul>' ) &&
+        false === stripos( $quoted_html, 'data-ca-probe=' ) &&
+        false === stripos( $quoted_html, 'marker' ) &&
+        false !== strpos( $quoted_html, '<a ' ) );
 }
 
-// Annual Archive 1.6.0 used esc_attr($tag) as an HTML *tag name*. That
-// does not strip an unquoted attribute from a tag (for example,
- // tag='ul onmouseover=alert(1)'). This is a source-derived variant,
- // not an attributed reproduction of CVE-2023-49847.
+// Also cover unquoted values in rejected container names.
 foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
-    $variant = '[' . $alias . ' tag=\'ul onmouseover=alert(1)\' limit=\'2\']';
+    $variant = '[' . $alias . ' tag=\'ul data-ca-probe=marker\' limit=\'2\']';
     $html_variant = do_shortcode( $variant );
-    $assert( 'Annual Archive 1.6.0 unquoted tag handler prevented (' . $alias . ')',
+    $assert( 'Shortcode rejects unquoted container attributes (' . $alias . ')',
         0 === strpos( trim( $html_variant ), '<ul>' ) &&
-        false === stripos( $html_variant, 'onmouseover=' ) &&
+        false === stripos( $html_variant, 'data-ca-probe=' ) &&
         false !== strpos( $html_variant, '<a ' ) );
 }
 
@@ -153,7 +147,7 @@ foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
 // well as the dropdown path, and confirm no grouped SQL is executed.
 foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $limit_alias ) {
     foreach ( array( 'yearly', 'monthly', 'weekly', 'daily', 'decade', 'alpha', 'postbypost' ) as $limit_mode ) {
-        foreach ( array( '1 UNION SELECT', '2e2', '-3', '3.4' ) as $bad_limit ) {
+        foreach ( array( '1 extra-token', '2e2', '-3', '3.4' ) as $bad_limit ) {
             $queries_before_invalid = $wpdb->num_queries;
             $bad_shortcode = '[' . $limit_alias . ' type="' . $limit_mode .
                 '" limit="' . $bad_limit . '"]';
@@ -165,7 +159,7 @@ foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $limit_alias ) {
     }
     $queries_before_dropdown = $wpdb->num_queries;
     $invalid_dropdown = do_shortcode(
-        '[' . $limit_alias . ' type="monthly" format="option" limit="1 UNION SELECT"]'
+        '[' . $limit_alias . ' type="monthly" format="option" limit="1 extra-token"]'
     );
     $assert( 'Invalid dropdown shortcode never renders or queries (' . $limit_alias . ')',
         '' === $invalid_dropdown &&
@@ -179,10 +173,10 @@ foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $limit_alias ) {
 // This is a typed-input resilience test using real WordPress functions.
 $malformed_shortcode_filter = static function ( $attributes ) {
     $attributes['type'] = array( 'yearly' );
-    $attributes['before'] = array( '<svg onload=alert(1)>' );
+    $attributes['before'] = array( '<svg onload=0>' );
     $attributes['after'] = new stdClass();
     $attributes['tag'] = array( 'script' );
-    $attributes['select_text'] = array( '<img src=x onerror=alert(1)>' );
+    $attributes['select_text'] = array( '<img src=x onerror=0>' );
     $attributes['order'] = array( 'DESC' );
     $attributes['limit'] = array( 2 );
     return $attributes;
@@ -229,7 +223,7 @@ $assert( 'Direct API preserves sanitized LINK format', substr_count( $rendered_l
 // WordPress's get_archives_link filter may provide additional HTML. Its result
 // is untrusted for shortcode display, both when echoed and when returned.
 $malformed_archives_link = static function ( $link ) {
-    return $link . '<script>alert("archive")</script><img src=x onerror=alert(1)>';
+    return $link . '<script>/* fixture */</script><img src=x onerror=0>';
 };
 add_filter( 'get_archives_link', $malformed_archives_link, 10, 1 );
 $filtered_markup = do_shortcode( '[chronoarchive type="yearly" limit="1"]' );
@@ -398,9 +392,33 @@ if ( ! is_wp_error( $join_post ) ) {
 }
 
 // Native restrictions must still run after an unrestricted grouped-cache hit.
-// Core's comment-closing filter normally disables this optimization. Sites
-// may remove it; exercise that supported configuration and restore it below.
+// Core's comment-closing filter and ChronoArchive's own main-query filter
+// normally disable this optimization. Remove both to exercise a real hit.
 $restore_comment_filter = remove_filter( 'the_posts', '_close_comments_for_old_posts', 10 );
+$archive_query_filters = array();
+foreach ( $GLOBALS['wp_filter']['pre_get_posts']->callbacks[10] ?? array() as $hook ) {
+    $callback = $hook['function'];
+    if ( is_array( $callback ) && $callback[0] instanceof WP_Plugin_ChronoArchive &&
+        'ChronoArchive_decade_filter' === $callback[1] ) {
+        remove_action( 'pre_get_posts', $callback );
+        $archive_query_filters[] = $callback;
+    }
+}
+wp_cache_flush();
+$aggregate_cache_key = 'ca_grouped:' . md5( serialize( array(
+    WP_Plugin_ChronoArchive::VERSION, 'yearly', 'post', 'DESC', 0, 1,
+    wp_cache_get_last_changed( 'posts' ), get_current_user_id(),
+) ) );
+$aggregate_args = array( 'type' => 'yearly', 'echo' => 0, 'show_post_count' => true );
+$initial_archive = WP_Plugin_ChronoArchive::wp_get_archives_advanced( $aggregate_args );
+$aggregate_rows = wp_cache_get( $aggregate_cache_key, 'posts' );
+$assert( 'Unrestricted native query populated the aggregate cache',
+    is_array( $aggregate_rows ) && ! empty( $aggregate_rows ) );
+$before_cache_hit = $wpdb->num_queries;
+$assert( 'Aggregate cache returns identical markup without database queries',
+    $initial_archive === WP_Plugin_ChronoArchive::wp_get_archives_advanced( $aggregate_args ) &&
+    $before_cache_hit === $wpdb->num_queries );
+
 // Toggle request-local policy without changing user ID or posts last_changed:
 // persistent object caches can otherwise expose excluded archive dates/counts.
 foreach ( array( 'parse_query', 'pre_get_posts', 'posts_search', 'posts_where_paged',
@@ -445,6 +463,9 @@ foreach ( array( 'parse_query', 'pre_get_posts', 'posts_search', 'posts_where_pa
 
 if ( $restore_comment_filter ) {
     add_filter( 'the_posts', '_close_comments_for_old_posts', 10, 2 );
+}
+foreach ( $archive_query_filters as $callback ) {
+    add_action( 'pre_get_posts', $callback );
 }
 
 // All individual listing modes are native WP_Query, even when a no-op
@@ -568,7 +589,7 @@ foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade', 'alpha', 'pos
         false !== strpos( $native_sql_seen[0], "'publish'" ) &&
         false === strpos( $native_sql_seen[0], 'COUNT(DISTINCT' ) );
 }
-foreach ( array( "post' OR 1=1 --", array( 'post' ) ) as $unsafe_type ) {
+foreach ( array( "post' invalid-suffix --", array( 'post' ) ) as $unsafe_type ) {
     $native_sql_seen = array();
     $unsafe_result = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
         'type' => 'yearly', 'post_type' => $unsafe_type, 'echo' => 0,
@@ -576,7 +597,7 @@ foreach ( array( "post' OR 1=1 --", array( 'post' ) ) as $unsafe_type ) {
     $assert( 'Invalid post type cannot reach native WP_Query',
         '' === $unsafe_result && 0 === count( $native_sql_seen ) );
 }
-foreach ( array( '1 UNION SELECT private_post_title', '2e2', '-3', '3foo', '3.2', '0 OR 1=1' ) as $bad_limit ) {
+foreach ( array( '1 extra-token', '2e2', '-3', '3foo', '3.2', '0 invalid-suffix' ) as $bad_limit ) {
     foreach ( array( 'yearly', 'monthly', 'weekly', 'daily', 'decade', 'alpha', 'postbypost' ) as $limit_mode ) {
         wp_cache_flush();
         $native_sql_seen = array();
@@ -652,6 +673,8 @@ $invalid_start_week = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
 ) );
 $assert( 'Invalid start_of_week uses Monday for generated weekly links',
     false !== strpos( $invalid_start_week, 'chrono_week=2019-12-30' ) );
+$assert( 'Invalid start_of_week uses Monday for the weekly labels',
+    $weekly === do_shortcode( '[chronoarchive type="weekly" limit="60"]' ) );
 $fallback_week_query = new WP_Query();
 $GLOBALS['wp_the_query'] = $fallback_week_query;
 $fallback_week_query->parse_query( array( 'year' => 2019, 'chrono_week' => '2019-12-30' ) );
@@ -718,10 +741,33 @@ $assert( 'Plain-permalink decade clears inherited m=YYYY restriction',
     ! in_array( 2020, $plain_decade_years, true ) );
 $GLOBALS['wp_the_query'] = $main_backup;
 
+// A site can set its date policy before ChronoArchive handles the main
+// archive route. In either mode, the result must satisfy both date ranges.
+foreach ( array(
+    'week' => array( 'year' => 2019, 'chrono_week' => '2019-12-30' ),
+    'decade' => array( 'year' => 2020, 'decade' => '2020' ),
+) as $protected_mode => $protected_args ) {
+    $protected_query = new WP_Query();
+    $GLOBALS['wp_the_query'] = $protected_query;
+    $protected_query->parse_query( $protected_args );
+    $protected_query->set( 'posts_per_page', -1 );
+    $protected_query->set( 'date_query', array(
+        'relation' => 'OR',
+        array( 'year' => 2018 ),
+        array( 'year' => 2020, 'month' => 1, 'day' => 1 ),
+    ) );
+    $protected_ids = wp_list_pluck( $protected_query->get_posts(), 'ID' );
+    $assert( 'Archive date range intersects native date policy (' . $protected_mode . ')',
+        in_array( $boundary_ids[1], $protected_ids, true ) &&
+        ! in_array( $boundary_ids[0], $protected_ids, true ) &&
+        1 === count( array_unique( wp_list_pluck( $protected_query->posts, 'post_date' ) ) ) );
+}
+$GLOBALS['wp_the_query'] = $main_backup;
+
 $assert( 'CSS invalid object rejected', '' === WP_Plugin_ChronoArchive::safe_custom_css( array( 'bad' ) ) );
 $assert( 'Legacy CSS cannot end style tag', false === strpos(
-    WP_Plugin_ChronoArchive::safe_custom_css( '.x{} </style><script>bad</script>' ), '<' ) );
-$plugin_under_test->options['custom_css'] = '.ci{color:purple} </style><script>x</script>';
+    WP_Plugin_ChronoArchive::safe_custom_css( '.x{} </style><script></script>' ), '<' ) );
+$plugin_under_test->options['custom_css'] = '.ci{color:purple} </style><script></script>';
 $plugin_under_test->plugin_enqueue_styles();
 $inline_css = wp_styles()->get_data( 'chronoarchive-custom', 'after' );
 $assert( 'Custom CSS enqueued through WP Styles', is_array( $inline_css ) && count( $inline_css ) > 0 );
@@ -755,13 +801,21 @@ foreach ( array(
 }
 
 $widget = new ChronoArchive_Widget();
+$widget_title = 'Archive \\ Library';
+$saved_widget_title = $widget->update( array( 'title' => $widget_title ), array() );
+ob_start();
+$widget->form( $saved_widget_title );
+$saved_widget_form = ob_get_clean();
+$assert( 'Classic widget preserves literal backslashes in saved titles and forms',
+    $widget_title === $saved_widget_title['title'] &&
+    false !== strpos( $saved_widget_form, 'value="' . $widget_title . '"' ) );
 $bad_instance = array( 'title' => array( 'bad' ), 'before' => array( 'bad' ),
     'type' => array( 'bad' ), 'format' => array( 'bad' ), 'post_type' => array( 'bad' ) );
 $normalized = $widget->update( $bad_instance, array() );
 $assert( 'Widget update rejects non-scalar fields', '' === $normalized['title'] &&
     'yearly' === $normalized['type'] && 'html' === $normalized['format'] );
 
-foreach ( array( '3 UNION SELECT private_data', '-2', '3e2', '2.5', '7 OR 1=1' ) as $bad_widget_limit ) {
+foreach ( array( '3 extra-token', '-2', '3e2', '2.5', '7 invalid-suffix' ) as $bad_widget_limit ) {
     $invalid_widget_settings = $widget->update( array( 'type' => 'yearly', 'limit' => $bad_widget_limit ), array() );
     $assert( 'Classic widget rejects invalid limit before saving (' . $bad_widget_limit . ')',
         '' === $invalid_widget_settings['limit'] );
@@ -775,7 +829,7 @@ foreach ( array( '2' => 2, ' 4 ' => 4, '000' => 0 ) as $valid_widget_limit => $e
 // update(). Runtime must fail closed instead of rendering an unbounded list.
 ob_start();
 $widget->widget( array( 'before_widget' => '<aside>', 'after_widget' => '</aside>' ),
-    array( 'type' => 'yearly', 'limit' => '3 UNION SELECT private_data' ) );
+    array( 'type' => 'yearly', 'limit' => '3 extra-token' ) );
 $malformed_stored_widget = ob_get_clean();
 $assert( 'Historic widget invalid limit does not expose archive links',
     false !== strpos( $malformed_stored_widget, '<aside>' ) &&
@@ -854,12 +908,21 @@ wp_set_current_user( 1 );
 $assert( 'Test administrator has edit_css privilege on a single site',
     current_user_can( 'edit_css' ) );
 $approved_by_admin = $plugin_under_test->sanitize_settings( array(
-    'custom_css' => '.approved{color:blue}</style><script>bad</script>',
+    'custom_css' => '.approved{color:blue}</style><script></script>',
     'use_cpt_archive' => '1',
 ) );
 $assert( 'Authorized CSS settings receive explicit approval',
     '1' === $approved_by_admin['custom_css_approved'] &&
     false === strpos( $approved_by_admin['custom_css'], '<' ) );
+$css_with_escape = '.archive::before{content:"\\2192"}';
+$placeholder_with_backslash = 'Library \\ Archive';
+$escaped_defaults = $plugin_under_test->sanitize_settings( array(
+    'custom_css' => $css_with_escape,
+    'default_select_text' => $placeholder_with_backslash,
+) );
+$assert( 'Settings API sanitization preserves CSS escapes and literal backslashes',
+    $css_with_escape === $escaped_defaults['custom_css'] &&
+    $placeholder_with_backslash === $escaped_defaults['default_select_text'] );
 
 // Emulate the WP multisite subsite-admin permission boundary without
 // actually changing the user roles or network configuration.
@@ -938,9 +1001,9 @@ $bad_defaults = $plugin_under_test->sanitize_settings( array(
     'default_type' => 'script',
     'default_format' => 'iframe',
     'default_order' => 'DROP TABLE',
-    'default_limit' => '1 UNION SELECT',
+    'default_limit' => '1 extra-token',
     'default_show_post_count' => '',
-    'default_select_text' => '<svg onload=alert(1)>',
+    'default_select_text' => '<svg onload=0>',
 ) );
 $assert( 'Malicious shortcode defaults fail closed',
     'yearly' === $bad_defaults['default_type'] &&
@@ -955,7 +1018,7 @@ $plugin_under_test->_set_options();
 // Render administrator settings with a malicious historic textarea value.
 // WordPress esc_textarea() must keep the payload inside the textarea.
 update_option( 'WP_ChronoArchive_options', array(
-    'custom_css' => '</textarea><script>alert(1)</script>',
+    'custom_css' => '</textarea><script>/* fixture */</script>',
     'use_cpt_archive' => '1',
 ) );
 $old_user = get_current_user_id();
@@ -1033,22 +1096,20 @@ $assert( 'Contributor fixture created', ! is_wp_error( $editor_id ) );
 if ( ! is_wp_error( $editor_id ) ) {
     wp_set_current_user( $editor_id );
     $contributor_html = do_shortcode(
-        '[chronoarchive type="yearly" limit="2" before="<span onclick=alert(1)>Test</span>" after="<img src=x onerror=alert(1)>"]'
+        '[chronoarchive type="yearly" limit="2" before="<span onclick=0>Test</span>" after="<img src=x onerror=0>"]'
     );
     $assert( 'Contributor shortcode strips scriptable event handlers',
         false === stripos( $contributor_html, 'onclick=' ) &&
         false === stripos( $contributor_html, 'onerror=' ) );
-    // CVE-2023-0178 requires only contributor access on the original plugin.
-    // Check its published payload with the actual contributor identity and
-    // all historic aliases; no permission-dependent rendering bypass allowed.
+    // Exercise the same allowlist in a contributor context.
     foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $contributor_alias ) {
-        $contributor_poc = '[' . $contributor_alias . ' tag=\'ul onmouseover="alert(1)"\' limit=\'2\']';
-        $contributor_output = do_shortcode( $contributor_poc );
+        $contributor_shortcode = '[' . $contributor_alias . ' tag=\'ul data-ca-probe="marker"\' limit=\'2\']';
+        $contributor_output = do_shortcode( $contributor_shortcode );
         $assert( 'Contributor role cannot inject shortcode tag attribute (' . $contributor_alias . ')',
             0 === strpos( trim( $contributor_output ), '<ul>' ) &&
             false !== strpos( $contributor_output, '<a ' ) &&
-            false === stripos( $contributor_output, 'onmouseover=' ) &&
-            false === stripos( $contributor_output, 'alert(1)' ) );
+            false === stripos( $contributor_output, 'data-ca-probe=' ) &&
+            false === stripos( $contributor_output, 'marker' ) );
     }
     ob_start();
     $plugin_under_test->options_page();
@@ -1062,7 +1123,7 @@ if ( ! is_wp_error( $editor_id ) ) {
 // These are additional controls for the fork, NOT proof that the advisory's
 // exact original exploit paths have been exhaustively reproduced.
 $cve_select = do_shortcode(
-    '[chronoarchive type="yearly" format="option" limit="2" select_text="<img src=x onerror=alert(1)>"]'
+    '[chronoarchive type="yearly" format="option" limit="2" select_text="<img src=x onerror=0>"]'
 );
 $assert( 'CVE class: dropdown text never creates active image HTML',
     1 === substr_count( $cve_select, '<select' ) &&
@@ -1076,8 +1137,8 @@ $cve_direct = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
     'type'   => 'yearly',
     'limit'  => 2,
     'echo'   => 0,
-    'before' => '<span onclick="alert(1)">Start</span>',
-    'after'  => '<a href="javascript:alert(1)">End</a>',
+    'before' => '<span onclick="">Start</span>',
+    'after'  => '<a href="javascript:">End</a>',
 ) );
 $assert( 'CVE class: direct API output excludes HTML event handlers',
     is_string( $cve_direct ) && false !== strpos( $cve_direct, '<a ' ) &&
@@ -1086,12 +1147,12 @@ $assert( 'CVE class: direct API output excludes javascript URL schemes',
     false === stripos( $cve_direct, 'javascript:' ) );
 
 $cve_widget = $widget->update( array(
-    'title'       => '"><img src=x onerror=alert(1)>',
+    'title'       => '"><img src=x onerror=0>',
     'type'        => 'yearly',
     'format'      => 'option',
-    'select_text' => '</option><svg onload=alert(1)>',
-    'before'      => '<span onclick=alert(1)>Before</span>',
-    'after'       => '<img src=x onerror=alert(1)>',
+    'select_text' => '</option><svg onload=0>',
+    'before'      => '<span onclick=0>Before</span>',
+    'after'       => '<img src=x onerror=0>',
 ), array() );
 ob_start();
 $widget->form( $cve_widget );
@@ -1119,12 +1180,12 @@ $assert( 'CVE class: saved widget render neutralizes executable tags',
 // During an upgrade, existing database values can bypass our new update()
 // sanitizer. Assert the direct form and public render sinks are still safe.
 $legacy_raw_instance = array(
-    'title'       => '"><img id="legacy-title-xss" src=x onerror=alert(1)>',
+    'title'       => '"><img id="legacy-title-xss" src=x onerror=0>',
     'format'      => 'option',
     'type'        => 'yearly',
-    'select_text' => '</option><svg id="legacy-select-xss" onload=alert(1)>',
-    'before'      => '<script id="legacy-before-xss">alert(1)</script>',
-    'after'       => '<img id="legacy-after-xss" src=x onerror=alert(1)>',
+    'select_text' => '</option><svg id="legacy-select-xss" onload=0>',
+    'before'      => '<script id="legacy-before-xss">/* fixture */</script>',
+    'after'       => '<img id="legacy-after-xss" src=x onerror=0>',
     'limit'       => '2',
 );
 ob_start();

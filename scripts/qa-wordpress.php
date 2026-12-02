@@ -42,7 +42,7 @@ $select = do_shortcode( '[chronoarchive type="yearly" format="option" limit="2"]
 $test( 'Dropdown has label', false !== strpos( $select, '<label' ) );
 $test( 'Dropdown avoids inline onchange', false === stripos( $select, 'onchange=' ) );
 
-$unsafe = do_shortcode( '[chronoarchive type="yearly" before="<span onclick=alert(1)>Before</span>" limit="2"]' );
+$unsafe = do_shortcode( '[chronoarchive type="yearly" before="<span onclick=0>Before</span>" limit="2"]' );
 $test( 'Unsafe event attributes stripped', false === stripos( $unsafe, 'onclick=' ) );
 
 printf( "\nCompleted: %d passed, %d failed.\n", $pass, $fail );

@@ -7,6 +7,7 @@ reappearance of formerly known SQL codes. No sniffs are suppressed.
 """
 from __future__ import annotations
 
+import argparse
 import collections
 import json
 import os
@@ -31,9 +32,7 @@ def parse_report(text: str) -> object:
     """
     source = text.lstrip("\ufeff").strip()
     if not source:
-        # Official scanner execution must succeed before a blank clean report
-        # is accepted. This verifier alone does not grant release approval.
-        return {}
+        raise ValueError("Empty Plugin Check report")
     # The official Plugin Check action prints this exact success line rather
     # than JSON when absolutely no issues are present. Only this precise
     # sentinel can bypass FILE: section parsing; reject any appended text.
@@ -102,10 +101,11 @@ def evaluate(raw: object, *, stable_release: bool = False) -> tuple[list[str], l
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print("Usage: verify-pcp-findings.py <plugin-check-results.txt>", file=sys.stderr)
-        return 2
-    path = Path(argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--scanner-failed", action="store_true")
+    args = parser.parse_args(argv[1:])
+    path = args.report
     if not path.is_file():
         print(f"CHECK FAILED: Plugin Check did not produce {path}", file=sys.stderr)
         return 1
@@ -124,7 +124,6 @@ def main(argv: list[str]) -> int:
         f"- Existing **unresolved** SQL findings: {len(known)}",
         f"- Unexpected new findings: {len(unexpected)}",
         "- Scanner findings are strict-blocking on stable candidates; beta3 historical baseline is advisory only.",
-        "- The *official* scanner remains blocking once the PR is ready for review.",
         "",
     ]
     lines += [f"- Existing blocker: `{item}`" for item in known]
@@ -137,6 +136,9 @@ def main(argv: list[str]) -> int:
         print(line)
     if unexpected:
         print("CHECK FAILED: additional Plugin Check findings must be triaged.", file=sys.stderr)
+        return 1
+    if args.scanner_failed and not known:
+        print("CHECK FAILED: the official scanner did not complete successfully.", file=sys.stderr)
         return 1
     if known:
         print("CHECK PASSED WITH KNOWN SQL RELEASE BLOCKERS (NOT A CLEAN PLUGIN CHECK).")

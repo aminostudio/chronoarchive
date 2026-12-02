@@ -1,4 +1,4 @@
-name: Official Plugin Check on WordPress.org QA ZIP
+name: Official Plugin Check on WordPress.org ZIP
 
 on:
   pull_request:
@@ -18,48 +18,76 @@ concurrency:
 jobs:
   distribution-plugin-check:
     name: WordPress Plugin Check · packaged lowercase candidate
-    # Scan exact ZIP for the consolidated review even while it is a draft.
-    # Diagnostic in draft; mandatory when marked ready for review.
-    # All ready PRs, main and version tags must scan the EXACT distribution.
-    # Draft QA runs only for the consolidated integration branch family.
+    # Release candidates and ready PRs must pass the official scanner.
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.draft == false ||
       startsWith(github.head_ref, 'integration/') ||
       startsWith(github.head_ref, 'release/') ||
       github.event.pull_request.base.ref == 'develop/import-lab-beta1'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Rebuild and extract exact lowercase candidate ZIP
+        id: package
         shell: bash
+        env:
+          REQUIRE_RELEASE: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || startsWith(github.head_ref, 'release/') }}
         run: |
           set -euo pipefail
-          # A reviewed PR or tag MUST contain stable metadata; drafts may
-          # produce a prerelease ZIP for diagnostic scanning only.
+          version=$(sed -n 's/^Version:[[:space:]]*//p' chronoarchive.php | head -1)
           args=()
-          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]] || [[ '${{ github.event.pull_request.draft }}' == 'false' ]]; then
+          stable=false
+          if [[ "$REQUIRE_RELEASE" == true || "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             args+=(--release)
+            stable=true
           fi
-          python3 scripts/check-release-metadata.py
-          python3 scripts/build-wporg-zip.py "${args[@]}" --output dist/chronoarchive-exact-candidate.zip
+          archive="chronoarchive-$version.zip"
+          python3 scripts/check-release-metadata.py "${args[@]}"
+          python3 scripts/build-wporg-zip.py "${args[@]}" --output "dist/$archive"
           mkdir -p dist/plugin-check-input
-          unzip -q dist/chronoarchive-exact-candidate.zip -d dist/plugin-check-input
+          unzip -q "dist/$archive" -d dist/plugin-check-input
           test -f dist/plugin-check-input/chronoarchive/chronoarchive.php
           test -f dist/plugin-check-input/chronoarchive/readme.txt
+          git rev-parse HEAD > dist/commit.txt
+          (cd dist && sha256sum "$archive" > "$archive.sha256")
+          {
+            echo "## Exact ZIP checked by Plugin Check"
+            printf -- '- Commit `%s`\n' "$(cat dist/commit.txt)"
+            printf -- '- SHA256 `%s`\n' "$(cat "dist/$archive.sha256")"
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'stable=%s\narchive=%s\n' "$stable" "$archive" >> "$GITHUB_OUTPUT"
       - name: Run official Plugin Check on extracted distribution, no ignores
-        continue-on-error: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
-        uses: wordpress/plugin-check-action@v1
+        id: plugin-check
+        continue-on-error: ${{ steps.package.outputs.stable == 'false' }}
+        uses: wordpress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1
         with:
           build-dir: './dist/plugin-check-input/chronoarchive'
           slug: chronoarchive
-          # Do not suppress SQL findings, plugin_repo checks or warnings.
-          # QA candidate is a beta; this is NOT a WordPress.org submission.
-      # The official scanner writes real JSON even when its action exits 1.
-      # Drafts are advisory only for the *known* SQL baseline: unknown errors
-      # and warnings cause this additional step to fail the development CI.
-      # On non-draft PRs the official scanner above remains fully blocking.
-      - name: Fail draft CI if new Plugin Check violations appear
-        if: ${{ always() }}
+          strict: 'true'
+      - name: Verify the official report
+        if: ${{ always() && steps.package.outcome == 'success' }}
         shell: bash
-        run: python3 scripts/verify-pcp-findings.py "$RUNNER_TEMP/plugin-check-results.txt"
+        env:
+          SCANNER_OUTCOME: ${{ steps.plugin-check.outcome }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$SCANNER_OUTCOME" != success ]]; then
+            args+=(--scanner-failed)
+          fi
+          python3 scripts/verify-pcp-findings.py "$RUNNER_TEMP/plugin-check-results.txt" "${args[@]}"
+      - name: Retain the stable ZIP scanned in this job
+        if: steps.package.outputs.stable == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.archive }}
+          path: |
+            dist/${{ steps.package.outputs.archive }}
+            dist/${{ steps.package.outputs.archive }}.sha256
+            dist/commit.txt
+          if-no-files-found: error
+          retention-days: 30

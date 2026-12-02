@@ -12,6 +12,7 @@ Text Domain: chronoarchive
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Based on: Annual Archive by Twinpictures (https://www.twinpictures.de/)
+Modified by Amino Studio in 2026.
 */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -81,6 +82,7 @@ class WP_Plugin_ChronoArchive {
 	function __construct() {
 		// Set option values.
 		$this->_set_options();
+		add_action( 'switch_blog', array( $this, '_set_options' ), 10, 0 );
 
 		// Add actions.
 		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
@@ -138,12 +140,8 @@ class WP_Plugin_ChronoArchive {
 			$week = is_string( $week ) ? $week : '';
 			$start = preg_match( '/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/', $week )
 				? DateTimeImmutable::createFromFormat( '!Y-m-d', $week, wp_timezone() ) : false;
-			// Match grouped_archive_rows(): invalid legacy option values fall back
-			// to Monday, instead of rejecting every otherwise valid week URL.
-			$start_day = (int) get_option( 'start_of_week', 1 );
-			$start_day = $start_day >= 0 && $start_day <= 6 ? $start_day : 1;
 			if ( ! $start || $start->format( 'Y-m-d' ) !== $week ||
-				(int) $start->format( 'w' ) !== $start_day ) {
+				(int) $start->format( 'w' ) !== self::start_of_week() ) {
 				// Invalid archive dates must not silently expose the complete post list.
 				$query->set( 'post__in', array( 0 ) );
 				return;
@@ -153,13 +151,7 @@ class WP_Plugin_ChronoArchive {
 			// legacy year restriction can hide January in an ISO week.
 			$query->set( 'year', '' );
 			$query->set( 'm', '' );
-			$query->set( 'date_query', array(
-				array(
-					'after'     => $week,
-					'before'    => $start->modify( '+6 days' )->format( 'Y-m-d' ),
-					'inclusive' => true,
-				),
-			) );
+			self::set_archive_date_range( $query, $week, $start->modify( '+6 days' )->format( 'Y-m-d' ) );
 			$query->set( 'ignore_sticky_posts', true );
 			return;
 		}
@@ -178,11 +170,40 @@ class WP_Plugin_ChronoArchive {
 				// The decade's date_query, not a single year, owns the range.
 				$query->set( 'year', '' );
 				$query->set( 'm', '' );
-				$query->set( 'date_query', array(
-					array( 'after' => $start, 'before' => $end, 'inclusive' => true ),
-				) );
+				self::set_archive_date_range( $query, $start, $end );
 			}
 		}
+	}
+
+	/**
+	 * Read a weekday option for grouping, labels and incoming archive links.
+	 *
+	 * @return int The first weekday, with Monday for invalid legacy values.
+	 */
+	private static function start_of_week() {
+		$start_day = get_option( 'start_of_week', 1 );
+		return is_scalar( $start_day ) && preg_match( '/^[0-6]$/D', (string) $start_day ) ? (int) $start_day : 1;
+	}
+
+	/**
+	 * Intersect the archive range with any existing site date policy.
+	 *
+	 * @param WP_Query $query The main query.
+	 * @param string   $start First date, inclusive.
+	 * @param string   $end   Last date, inclusive.
+	 */
+	private static function set_archive_date_range( $query, $start, $end ) {
+		$range = array( 'after' => $start, 'before' => $end, 'inclusive' => true );
+		$existing = $query->get( 'date_query' );
+		if ( ! is_array( $existing ) || empty( $existing ) ) {
+			$query->set( 'date_query', array( $range ) );
+			return;
+		}
+		// Avoid adding the same range twice if WordPress reruns the query.
+		if ( $range === ( $existing[0] ?? null ) && ( 1 === count( $existing ) || 'AND' === ( $existing['relation'] ?? '' ) ) ) {
+			return;
+		}
+		$query->set( 'date_query', array( 'relation' => 'AND', $range, $existing ) );
 	}
 
 	/**
@@ -197,7 +218,7 @@ class WP_Plugin_ChronoArchive {
 			$start = DateTimeImmutable::createFromFormat( '!Y-m-d', $week, wp_timezone() );
 			if ( $start && $start->format( 'Y-m-d' ) === $week ) {
 				$end = $start->modify( '+6 days' );
-				return wp_date( get_option( 'date_format' ), $start->getTimestamp() ) . ' – ' . wp_date( get_option( 'date_format' ), $end->getTimestamp() );
+				return esc_html( wp_date( get_option( 'date_format' ), $start->getTimestamp() ) . ' – ' . wp_date( get_option( 'date_format' ), $end->getTimestamp() ) );
 			}
 		}
 		$decade = get_query_var( 'decade' );
@@ -316,19 +337,19 @@ class WP_Plugin_ChronoArchive {
 	 */
 	function sanitize_settings( $input ) {
 		$input = is_array( $input ) ? $input : array();
-		$previous = get_option( $this->options_name, array() );
-		$previous = is_array( $previous ) ? $previous : array();
 
 		// manage_options may be held by a multisite subsite administrator,
 		// who intentionally lacks the edit_css (unfiltered_html) capability.
 		// Preserve existing settings without allowing that user to replace
 		// arbitrary CSS or self-approve an untrusted legacy value.
 		if ( current_user_can( 'edit_css' ) ) {
+			// WordPress passes unslashed values to the Settings API sanitizer.
 			$css = isset( $input['custom_css'] ) && is_string( $input['custom_css'] )
-				? substr( wp_strip_all_tags( wp_unslash( $input['custom_css'] ) ), 0, 20000 )
+				? substr( wp_strip_all_tags( $input['custom_css'] ), 0, 20000 )
 				: '';
 			$approved = '1';
 		} else {
+			$previous = $this->stored_options();
 			$css = isset( $previous['custom_css'] ) && is_string( $previous['custom_css'] )
 				? substr( $previous['custom_css'], 0, 20000 )
 				: '';
@@ -344,7 +365,7 @@ class WP_Plugin_ChronoArchive {
 		$limit_raw = isset( $input['default_limit'] ) && is_scalar( $input['default_limit'] ) ? (string) $input['default_limit'] : '';
 		$limit = preg_match( '/^[0-9]{1,4}$/D', $limit_raw ) ? min( 500, absint( $limit_raw ) ) : 0;
 		$select_text = isset( $input['default_select_text'] ) && is_string( $input['default_select_text'] )
-			? substr( sanitize_text_field( wp_unslash( $input['default_select_text'] ) ), 0, 100 ) : '';
+			? substr( sanitize_text_field( $input['default_select_text'] ), 0, 100 ) : '';
 
 		return array(
 			'custom_css' => $css,
@@ -402,8 +423,7 @@ class WP_Plugin_ChronoArchive {
 	private static function grouped_archive_rows( $type, $post_type, $order, $limit, $last_changed ) {
 		global $wpdb;
 
-		$start_day = (int) get_option( 'start_of_week', 1 );
-		$start_day = $start_day >= 0 && $start_day <= 6 ? $start_day : 1;
+		$start_day = self::start_of_week();
 		$cache_key = 'ca_grouped:' . md5( serialize( array(
 			self::VERSION, $type, $post_type, $order, $limit, $start_day,
 			$last_changed, get_current_user_id(),
@@ -699,7 +719,7 @@ class WP_Plugin_ChronoArchive {
 		// Weekly archives: grouped SQL and object-cache lookup.
 		} elseif ( 'weekly' == $r['type'] ) {
 			// Grouping and week boundaries are calculated by grouped_archive_rows().
-			$start_day = (int) get_option( 'start_of_week', 1 );
+			$start_day = self::start_of_week();
 			$results = self::grouped_archive_rows( 'weekly', $r['post_type'], $order, $listing_limit, $last_changed );
 			if ( $results ) {
 				$after = $r['after'];
@@ -941,7 +961,8 @@ class WP_Plugin_ChronoArchive {
 	 */
 	function plugin_actions( $links ) {
 		$new_links = array();
-		$new_links[] = '<a href="options-general.php?page=' . $this->plugin_options_slug . '">' . __( 'Settings', 'chronoarchive' ) . '</a>';
+		$settings_url = admin_url( 'options-general.php?page=' . $this->plugin_options_slug );
+		$new_links[] = '<a href="' . esc_url( $settings_url ) . '">' . esc_html__( 'Settings', 'chronoarchive' ) . '</a>';
 		return array_merge( $new_links, $links );
 	}
 
@@ -1192,19 +1213,24 @@ class WP_Plugin_ChronoArchive {
 	}
 
 	/**
-	 * Set options from saved values or defaults.
+	 * Read the current site's saved options, including the historic key.
+	 *
+	 * @return array Saved option values.
 	 */
-	function _set_options() {
+	private function stored_options() {
 		$saved_options = get_option( $this->options_name );
 		// Preserve settings from historic installations without trusting types.
 		if ( ! is_array( $saved_options ) || empty( $saved_options ) ) {
 			$saved_options = get_option( $this->domain . 'options' );
 		}
-		if ( ! is_array( $saved_options ) ) {
-			// A reset or removed option must restore defaults in this request,
-			// rather than retaining stale values from a previous load.
-			$saved_options = array();
-		}
+		return is_array( $saved_options ) ? $saved_options : array();
+	}
+
+	/**
+	 * Set options from saved values or defaults.
+	 */
+	function _set_options() {
+		$saved_options = $this->stored_options();
 		$this->options['custom_css'] = isset( $saved_options['custom_css'] ) &&
 			is_string( $saved_options['custom_css'] )
 			? substr( $saved_options['custom_css'], 0, 20000 )
@@ -1251,7 +1277,7 @@ class ChronoArchive_Widget extends WP_Widget {
 	 */
 	private static function legacy_text( $instance, $key, $default = '' ) {
 		$value = isset( $instance[ $key ] ) ? $instance[ $key ] : $default;
-		return is_scalar( $value ) ? stripslashes( (string) $value ) : $default;
+		return is_scalar( $value ) ? (string) $value : $default;
 	}
 
 	/**

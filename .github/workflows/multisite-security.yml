@@ -37,6 +37,9 @@ jobs:
           --health-retries=12
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -70,14 +73,19 @@ jobs:
             --skip-email
           php /tmp/wp-cli.phar site create --path=/tmp/chrono-network \
             --slug=archive --title=ChronoArchive-QA --email=ci@example.test
-          mkdir -p /tmp/chrono-network/wp-content/plugins/chronoarchive
-          cp chronoarchive.php readme.txt /tmp/chrono-network/wp-content/plugins/chronoarchive/
-          cp -R assets js tests /tmp/chrono-network/wp-content/plugins/chronoarchive/
+          archive=/tmp/chronoarchive-network.zip
+          package_args=()
+          if grep -Eq '^Version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+[[:space:]]*$' chronoarchive.php; then
+            package_args+=(--release)
+          fi
+          python3 scripts/build-wporg-zip.py "${package_args[@]}" --output "$archive"
+          sha256sum "$archive"
+          php /tmp/wp-cli.phar plugin install "$archive" --path=/tmp/chrono-network
           php /tmp/wp-cli.phar plugin activate chronoarchive --network --path=/tmp/chrono-network
       - name: Exercise real network and subsite capabilities
         shell: bash
         run: |
           set -euo pipefail
           php /tmp/wp-cli.phar eval-file \
-            /tmp/chrono-network/wp-content/plugins/chronoarchive/tests/multisite-security.php \
+            "$PWD"/tests/multisite-security.php \
             --path=/tmp/chrono-network

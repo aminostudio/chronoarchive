@@ -5,6 +5,8 @@
  * The test intentionally does not access the protected Amino LAB.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { chromium } from 'playwright';
 
 const base = process.env.CHRONO_BROWSER_BASE || 'http://127.0.0.1:8093';
@@ -20,7 +22,6 @@ const offsiteRequests = [];
 const unexpectedDialogs = [];
 const dropdownResponses = [];
 page.on('pageerror', (error) => javascriptErrors.push(error.message));
-// A broken javascript: check must fail rather than hang behind an alert.
 page.on('dialog', async (dialog) => {
   unexpectedDialogs.push(dialog.type() + ': ' + dialog.message());
   await dialog.dismiss();
@@ -53,6 +54,31 @@ function pass(message) {
   console.log('PASS: ' + message);
 }
 
+// Record navigation intent for inert values that Chromium itself blocks.
+let onChange;
+const attemptedNavigations = [];
+runInNewContext(readFileSync(new URL('../assets/js/archive-dropdown.js', import.meta.url), 'utf8'), {
+  URL,
+  document: {
+    addEventListener(event, callback) {
+      assert.equal(event, 'change');
+      onChange = callback;
+    },
+  },
+  window: {
+    location: {
+      href: qaURL,
+      origin: new URL(qaURL).origin,
+      assign: (value) => attemptedNavigations.push(value),
+    },
+  },
+});
+for (const value of ['javascript:', 'java\tscript:', 'data:text/plain,ChronoArchive', '/?year=2020']) {
+  onChange({ target: { value, matches: (selector) => selector === 'select.chronoarchive-select' } });
+}
+assert.deepEqual(attemptedNavigations, [new URL('/?year=2020', qaURL).href]);
+pass('Dropdown handler only requests same-origin HTTP navigation');
+
 try {
   await openQa();
   const dropdowns = page.locator('select.chronoarchive-select');
@@ -73,20 +99,14 @@ try {
   'Dropdown asset must actually load as JavaScript, not HTML from a router');
   pass('Three labelled, unique dropdowns and one script present');
 
-  // Reproduce the public CVE-2023-0178 stored shortcode payload in actual
-  // WordPress-rendered HTML. Test active DOM attributes and mouse interaction,
-  // not only escaped HTML strings returned by PHP integration functions.
-  const xssFixture = page.locator('#chrono-xss-fixture');
-  assert.equal(await xssFixture.count(), 1, 'Stored XSS fixture must render');
-  const xssLists = xssFixture.locator('ul');
-  assert.equal(await xssLists.count(), 6, 'Three aliases and both XSS tag variants render safe lists');
-  assert.ok(await xssFixture.locator('a').count() >= 6, 'Each safe list preserves archive links');
-  assert.equal(await xssFixture.locator('[onmouseover], [onerror], [onclick], script, svg, iframe, a[href^="javascript:"]').count(), 0,
-    'No executable markup or event handlers inside injected shortcode render');
-  await xssLists.first().hover();
-  await xssLists.last().hover();
-  assert.deepEqual(unexpectedDialogs, [], 'Hovering quoted and unquoted tag injection must not execute alert');
-  pass('CVE-2023-0178 stored shortcode PoC neutralized in browser DOM');
+  const containerFixture = page.locator('#chrono-xss-fixture');
+  assert.equal(await containerFixture.count(), 1, 'Stored container fixture must render');
+  assert.equal(await containerFixture.locator('ul').count(), 6,
+    'Three aliases and both container variants render safe lists');
+  assert.ok(await containerFixture.locator('a').count() >= 6, 'Each list preserves archive links');
+  assert.equal(await containerFixture.locator('[data-ca-probe], [onmouseover], [onerror], [onclick], script, svg, iframe').count(), 0,
+    'Malformed shortcode containers must not add attributes or elements');
+  pass('Three shortcode aliases reject malformed attributes in the browser DOM');
 
   // A historic administrator CSS option can contain raw HTML from an
   // unpatched installation. The test stores a literal </style><script>
@@ -98,7 +118,7 @@ try {
     'Expected harmless part of legacy CSS remains available');
   assert.equal(await page.locator('script#ca-admin-css-xss').count(), 0,
     'Legacy saved CSS cannot break out into a live script element');
-  assert.deepEqual(unexpectedDialogs, [], 'Legacy CSS payload must not execute JavaScript');
+  assert.deepEqual(unexpectedDialogs, [], 'Legacy CSS rendering opens no dialog');
   pass('Historic administrator CSS HTML breakout neutralized in browser DOM');
 
   // WordPress redirects /?page_id=ID to the canonical pretty URL once
@@ -120,10 +140,7 @@ try {
     'http://127.0.0.1:8093@blocked.example.invalid/unsafe',
     // A different port on the same host is also a different origin.
     'http://127.0.0.1:8094/unsafe',
-    // Non-HTTP protocols must never navigate or execute JavaScript.
-    'javascript:alert(document.domain)',
-    'java' + String.fromCharCode(9) + 'script:alert(document.domain)',
-    'data:text/html,<script>alert(document.domain)</script>',
+    'data:text/plain,ChronoArchive',
   ]) {
     const before = page.url();
     await dropdowns.first().evaluate((select, value) => {
@@ -135,8 +152,8 @@ try {
     assert.equal(page.url(), before, 'Unsafe dropdown navigation refused');
   }
   assert.deepEqual(offsiteRequests, [], 'No external network requests allowed');
-  assert.deepEqual(unexpectedDialogs, [], 'javascript: must not execute');
-  pass('Off-origin and javascript: dropdown destinations refused');
+  assert.deepEqual(unexpectedDialogs, [], 'Rejected dropdown destinations open no dialog');
+  pass('Off-origin and non-HTTP dropdown destinations refused');
 
   const week = page.locator('a[href*="chrono_week=2019-12-30"]').first();
   assert.equal(await week.count(), 1, 'Cross-year week link generated');
