@@ -60,7 +60,7 @@ foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade', 'alpha', 'pos
     wp_cache_flush();
     $before = count( $wpdb->queries );
     $start = microtime( true );
-    $html = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+    $html = ChronoArchive_Plugin::wp_get_archives_advanced( array(
         'type' => $mode, 'limit' => 24, 'echo' => 0, 'show_post_count' => 1,
     ) );
     $duration = ( microtime( true ) - $start ) * 1000;
@@ -85,7 +85,7 @@ foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade', 'alpha', 'pos
         }
     }
     $before_warm = count( $wpdb->queries );
-    $repeat = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+    $repeat = ChronoArchive_Plugin::wp_get_archives_advanced( array(
         'type' => $mode, 'limit' => 24, 'echo' => 0, 'show_post_count' => 1,
     ) );
     $warm_queries = array_slice( $wpdb->queries, $before_warm );

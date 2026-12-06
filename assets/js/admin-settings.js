@@ -16,7 +16,7 @@
 	const supportedTypes = ['yearly', 'monthly', 'weekly', 'daily', 'decade', 'alpha', 'postbypost'];
 
 	function field(name) {
-		return builder ? builder.querySelector('[data-chrono-field="' + name + '"]') : null;
+		return builder ? builder.querySelector('[data-chronoarchive-field="' + name + '"]') : null;
 	}
 
 	function safeString(value) {
@@ -97,19 +97,19 @@
 		generate();
 	}
 	root.addEventListener('click', async function (event) {
-		const button = event.target.closest('[data-chrono-copy]');
+		const button = event.target.closest('[data-chronoarchive-copy]');
 		if (!button || !root.contains(button)) {
 			return;
 		}
-		const target = root.querySelector('#' + button.getAttribute('data-chrono-copy'));
+		const target = root.querySelector('#' + button.getAttribute('data-chronoarchive-copy'));
 		if (!target) {
 			return;
 		}
 		const success = await copyText(target.textContent.trim());
 		if (copyStatus) {
 			copyStatus.textContent = success
-				? button.getAttribute('data-chrono-copied') || 'Shortcode copied'
-				: button.getAttribute('data-chrono-copy-failed') || 'Select the shortcode and copy it manually';
+				? button.getAttribute('data-chronoarchive-copied') || 'Shortcode copied'
+				: button.getAttribute('data-chronoarchive-copy-failed') || 'Select the shortcode and copy it manually';
 		}
 	});
 }());

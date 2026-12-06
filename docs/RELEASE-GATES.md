@@ -1,6 +1,6 @@
 # ChronoArchive release gates
 
-The first WordPress.org distribution uses stable metadata `2.1.0` and a single candidate branch `release/2.1.0-rc.1`. Record evidence from the draft pull request head. Earlier runs document development work and have their own distinct commits.
+The WordPress.org review correction uses stable metadata `2.1.1` and candidate branch `release/2.1.1-rc.1`. The submitted 2.1.0 baseline remains documented in PR #34. Record evidence from the draft pull request head. Earlier runs document development work and have their own distinct commits.
 
 ## Candidate checks
 
@@ -12,8 +12,8 @@ The first WordPress.org distribution uses stable metadata `2.1.0` and a single c
 | PHP syntax and compatibility, JavaScript syntax, package guard tests, and an inventory of direct SQL call sites | `Static checks` |
 | Real WordPress/MariaDB coverage of shortcodes, widgets, post visibility, native query restrictions, cache and malformed input | `WordPress integration` |
 | HTTP and Chromium navigation with plain and pretty permalinks, settings persistence, and timing for the seven archive modes | Latest WordPress/PHP 8.4 job in `WordPress integration` |
-| Network and subsite capabilities, site-specific configuration and historical option fallback | `Multisite security` |
-| Upgrade and rollback across the three pinned LAB beta source baselines in an isolated installation | `Stable upgrade and rollback` |
+| Network and subsite capabilities, site-specific configuration, historical option fallback and retired CSS | `Multisite security` |
+| Upgrade and rollback across the exact 2.1.0 package and the three pinned LAB beta source baselines in isolated installations | `Stable upgrade and rollback` |
 
 Require completed successful jobs on the same candidate SHA. A skipped job or advisory scanner run cannot satisfy a gate. The stable artifact contains the ZIP, SHA256 and commit. Compare the SHA256 with the package reported by the runtime tests.
 
@@ -25,4 +25,4 @@ The inherited shortcode, widget and custom CSS paths are covered by source revie
 
 ## Maintainer acceptance
 
-Follow the [WordPress.org checklist, protected LAB acceptance and rollback procedure](HANDOFF-RELEASE-2.1.0.md). The isolated transitions use historical source baselines. The maintainer verifies the actual installed LAB files and a restorable backup before changing the LAB. A human maintainer approves the WordPress.org submission after technical validation and LAB acceptance.
+Follow the [2.1.1 WordPress.org review, migration and handoff](WPORG-REVIEW-2.1.1.md). The isolated transitions use historical source baselines. The maintainer verifies the actual installed LAB files and a restorable backup before changing the LAB. A human maintainer approves the WordPress.org submission after technical validation and LAB acceptance.

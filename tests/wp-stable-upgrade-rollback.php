@@ -27,6 +27,7 @@ if ( 'guard' === $args[0] ) {
 $options = array(
     'use_cpt_archive' => '1',
     'custom_css'     => '.archive-test { color: navy; }',
+    'custom_css_approved' => '1',
     'default_type'   => 'monthly',
 );
 $widget = array(
@@ -66,7 +67,7 @@ if ( 'seed' === $args[0] ) {
     return;
 }
 
-$assert( 'verify' === $args[0] && 3 === count( $args ), 'verification arguments' );
+$assert( 'verify' === $args[0] && in_array( count( $args ), array( 3, 4 ), true ), 'verification arguments' );
 list( , $version, $slug ) = $args;
 $basename = "$slug/chronoarchive.php";
 $assert( array( $basename ) === get_option( 'active_plugins' ), 'one active plugin at the expected case-sensitive basename' );
@@ -80,9 +81,30 @@ $assert( $sidebars === get_option( 'sidebars_widgets' ), 'widget assignment pres
 $post = get_post( (int) get_option( 'chronoarchive_transition_fixture' ) );
 $assert( $post && $title === $post->post_title && 'publish' === $post->post_status && $shortcodes === $post->post_content, 'published fixture and saved shortcodes preserved' );
 
-foreach ( array( 'chronoarchive', 'archives', 'arcpromat' ) as $tag ) {
-    $output = do_shortcode( "[$tag type=\"yearly\"]" );
-    $assert( false !== strpos( $output, '>2019<' ), "stored archive data renders through [$tag]" );
+$output = do_shortcode( '[chronoarchive type="yearly"]' );
+$assert( false !== strpos( $output, '>2019<' ), 'branded shortcode renders the published fixture' );
+$reviewed = 'reviewed' === ( $args[3] ?? '' );
+foreach ( array( 'archives', 'arcpromat' ) as $tag ) {
+    $example = "[$tag type=\"yearly\"]";
+    if ( $reviewed ) {
+        $assert( ! shortcode_exists( $tag ) && do_shortcode( $example ) === $example,
+            "[$tag] remains available to other plugins and saved content stays intact" );
+    } else {
+        $assert( false !== strpos( do_shortcode( $example ), '>2019<' ), "baseline still renders through [$tag]" );
+    }
+}
+
+if ( $reviewed ) {
+    global $chronoarchive_plugin;
+    $assert( 'monthly' === $chronoarchive_plugin->options['default_type'], 'supported defaults fall back to the old settings' );
+    $assert( ! array_key_exists( 'custom_css', $chronoarchive_plugin->options ), 'saved CSS is absent from candidate runtime settings' );
+    do_action( 'wp_enqueue_scripts' );
+    $assert( ! wp_style_is( 'chronoarchive-custom', 'registered' ), 'candidate does not register old inline CSS' );
+    $chronoarchive_plugin->admin_init();
+    update_option( 'chronoarchive_options', array( 'default_type' => 'weekly', 'custom_css' => $options['custom_css'] ) );
+    $assert( 'weekly' === get_option( 'chronoarchive_options' )['default_type'] &&
+        ! array_key_exists( 'custom_css', get_option( 'chronoarchive_options' ) ), 'candidate saves only the current option fields' );
+    $assert( $options === get_option( 'WP_ChronoArchive_options' ), 'old CSS and defaults remain recoverable after saving candidate settings' );
 }
 
 ob_start();

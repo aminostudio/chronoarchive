@@ -3,7 +3,7 @@
 Plugin Name: ChronoArchive
 Plugin URI: https://github.com/aminostudio/chronoarchive
 Description: Create daily, weekly, monthly, yearly, decade and alphabetical archives using a shortcode or classic widget.
-Version: 2.1.0
+Version: 2.1.1
 Requires at least: 6.5
 Requires PHP: 7.2
 Author: Amino Studio
@@ -19,12 +19,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+define( 'CHRONOARCHIVE_PLUGIN_FILE', __FILE__ );
+
 /**
- * Class WP_Plugin_ChronoArchive
+ * Class ChronoArchive_Plugin
  *
  * Displays chronological archive lists through shortcodes and widgets.
  */
-class WP_Plugin_ChronoArchive {
+class ChronoArchive_Plugin {
 
 	/**
 	 * Plugin variables.
@@ -33,13 +35,11 @@ class WP_Plugin_ChronoArchive {
 	 */
 	// One version constant for all plugin entry points and frontend assets.
 	// The header and WordPress.org readme are verified against it in CI.
-	const VERSION = '2.1.0';
+	const VERSION = '2.1.1';
 
 	var $plugin_name = 'ChronoArchive';
 	var $version = self::VERSION;
-	// Historical Settings API group, not the translation text domain.
-	// Preserve the original value for existing settings and fallback options.
-	var $domain = 'ChronoArchive';
+	var $domain = 'chronoarchive_settings';
 
 	/**
 	 * Options page information.
@@ -48,14 +48,14 @@ class WP_Plugin_ChronoArchive {
 	 */
 	var $plugin_options_page_title = 'ChronoArchive Options';
 	var $plugin_options_menu_title = 'ChronoArchive';
-	var $plugin_options_slug = 'ChronoArchive-options';
+	var $plugin_options_slug = 'chronoarchive_options';
 
 	/**
 	 * Option name in the database.
 	 *
 	 * @var string
 	 */
-	var $options_name = 'WP_ChronoArchive_options';
+	var $options_name = 'chronoarchive_options';
 
 	/**
 	 * Plugin options.
@@ -63,10 +63,6 @@ class WP_Plugin_ChronoArchive {
 	 * @var array
 	 */
 	var $options = array(
-		'custom_css' => '',
-		// Explicitly approved by an edit_css-capable user. Legacy multisite
-		// values are not trusted implicitly when upgrading this plugin.
-		'custom_css_approved' => '',
 		'use_cpt_archive' => '',
 		'default_type' => 'yearly',
 		'default_format' => 'html',
@@ -86,24 +82,19 @@ class WP_Plugin_ChronoArchive {
 
 		// Add actions.
 		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
-		add_action( 'plugin_action_links_' . plugin_basename(__FILE__), array( $this, 'plugin_actions' ) );
+		add_action( 'plugin_action_links_' . plugin_basename( CHRONOARCHIVE_PLUGIN_FILE ), array( $this, 'plugin_actions' ) );
 		add_action( 'admin_init', array( $this, 'admin_init' ) );
-		add_action( 'admin_notices', array( $this, 'legacy_plugin_conflict_notice' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'archive_admin_js_scripts' ) );
-		add_action( 'wp_enqueue_scripts', array( $this, 'plugin_enqueue_styles' ) );
 
-		// Register shortcodes.
-		add_shortcode('archives', array($this, 'shortcode'));
-		add_shortcode('arcpromat', array($this, 'shortcode'));
-		add_shortcode('chronoarchive', array($this, 'shortcode'));
+		add_action( 'init', array( $this, 'register_shortcode' ) );
 
 		// Add filters.
 		// Core WP_Widget_Text and block widgets already execute shortcodes.
 		// Avoid registering a second global widget_text do_shortcode() hook,
 		// which can reorder rendering and cause duplicate processing.
-		add_filter( 'query_vars', array($this, 'ChronoArchive_query_vars') );
-		add_filter( 'pre_get_posts', array($this, 'ChronoArchive_decade_filter') );
-		add_filter( 'get_the_archive_title', array($this, 'ChronoArchive_decade_title') );
+		add_filter( 'query_vars', array($this, 'archive_query_vars') );
+		add_filter( 'pre_get_posts', array($this, 'filter_archive_range') );
+		add_filter( 'get_the_archive_title', array($this, 'archive_range_title') );
 	}
 
 	/**
@@ -112,9 +103,9 @@ class WP_Plugin_ChronoArchive {
 	 * @param array $vars Existing query vars.
 	 * @return array Modified query vars.
 	 */
-	function ChronoArchive_query_vars($vars) {
-		$vars[] = 'decade';
-		$vars[] = 'chrono_week';
+	function archive_query_vars($vars) {
+		$vars[] = 'chronoarchive_decade';
+		$vars[] = 'chronoarchive_week';
 		return $vars;
 	}
 
@@ -123,7 +114,7 @@ class WP_Plugin_ChronoArchive {
 	 *
 	 * @param WP_Query $query The main query.
 	 */
-	function ChronoArchive_decade_filter( $query ) {
+	function filter_archive_range( $query ) {
 		// Never alter admin queries or secondary loops.
 		if ( is_admin() || ! $query->is_main_query() ) {
 			return;
@@ -131,7 +122,7 @@ class WP_Plugin_ChronoArchive {
 
 		// Group by the actual beginning of a calendar week. Unlike ?w=0 and
 		// ?m=YYYY&w=NN, this correctly handles weeks crossing a year boundary.
-		$week = $query->get( 'chrono_week' );
+		$week = $query->get( 'chronoarchive_week' );
 		if ( null !== $week && '' !== $week ) {
 			// A week selector must never rewrite the homepage, search or a single post.
 			if ( ! $query->is_archive() ) {
@@ -157,7 +148,7 @@ class WP_Plugin_ChronoArchive {
 		}
 
 		if ( $query->is_archive() ) {
-			$decade = $query->get( 'decade' );
+			$decade = $query->get( 'chronoarchive_decade' );
 			$decade = is_scalar( $decade ) ? (string) $decade : '';
 			if ( '' !== $decade && ( ! preg_match( '/^[1-9][0-9]{3}$/D', $decade ) || 0 !== ( (int) $decade % 10 ) ) ) {
 				$query->set( 'post__in', array( 0 ) );
@@ -212,8 +203,8 @@ class WP_Plugin_ChronoArchive {
 	 * @param string $title The original title.
 	 * @return string Modified title.
 	 */
-	function ChronoArchive_decade_title( $title ) {
-		$week = get_query_var( 'chrono_week' );
+	function archive_range_title( $title ) {
+		$week = get_query_var( 'chronoarchive_week' );
 		if ( is_string( $week ) && preg_match( '/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/', $week ) ) {
 			$start = DateTimeImmutable::createFromFormat( '!Y-m-d', $week, wp_timezone() );
 			if ( $start && $start->format( 'Y-m-d' ) === $week ) {
@@ -221,7 +212,7 @@ class WP_Plugin_ChronoArchive {
 				return esc_html( wp_date( get_option( 'date_format' ), $start->getTimestamp() ) . ' – ' . wp_date( get_option( 'date_format' ), $end->getTimestamp() ) );
 			}
 		}
-		$decade = get_query_var( 'decade' );
+		$decade = get_query_var( 'chronoarchive_decade' );
 		$decade = is_scalar( $decade ) ? (string) $decade : '';
 		if ( preg_match( '/^[1-9][0-9]{3}$/', $decade ) && 0 === ( (int) $decade % 10 ) ) {
 			$title = sprintf( '%d–%d', (int) $decade, (int) $decade + 9 );
@@ -230,45 +221,12 @@ class WP_Plugin_ChronoArchive {
 	}
 
 	/**
-	 * Prepare administrator CSS for an HTML-safe style element.
-	 *
-	 * This is a CSS text boundary, not a full CSS validator. Administrators
-	 * retain CSS capabilities but a legacy option cannot close the style tag.
-	 *
-	 * @param mixed $raw CSS from stored settings.
-	 * @return string
+	 * Register the branded shortcode without replacing an existing handler.
 	 */
-	public static function safe_custom_css( $raw ) {
-		if ( ! is_string( $raw ) ) {
-			return '';
+	function register_shortcode() {
+		if ( ! shortcode_exists( 'chronoarchive' ) ) {
+			add_shortcode( 'chronoarchive', array( $this, 'shortcode' ) );
 		}
-		$raw = substr( $raw, 0, 20000 );
-		$raw = wp_strip_all_tags( $raw );
-		// Prevent the HTML parser from recognizing a closing style tag,
-		// including values loaded from unsanitized legacy options.
-		return str_replace( '<', '\\3c ', $raw );
-	}
-
-	/**
-	 * Enqueue custom styling using the WordPress Styles API.
-	 *
-	 * The handle has no external file and is enqueued only with real CSS.
-	 * No raw style elements are echoed by this plugin.
-	 */
-	function plugin_enqueue_styles() {
-		// Site administrators in a multisite network normally cannot use
-		// unfiltered CSS. Previously saved values must be approved again by
-		// a super admin before they can affect public output.
-		if ( is_multisite() && '1' !== $this->options['custom_css_approved'] ) {
-			return;
-		}
-		$css = self::safe_custom_css( $this->options['custom_css'] );
-		if ( '' === trim( $css ) ) {
-			return;
-		}
-		wp_register_style( 'chronoarchive-custom', false, array(), $this->version );
-		wp_enqueue_style( 'chronoarchive-custom' );
-		wp_add_inline_style( 'chronoarchive-custom', $css );
 	}
 
 	/**
@@ -287,38 +245,6 @@ class WP_Plugin_ChronoArchive {
 	}
 
 	/**
-	 * Warn site administrators when the vulnerable predecessor is still active.
-	 *
-	 * Annual Archive and ChronoArchive register the same historical shortcode
-	 * aliases. Running both makes shortcode ownership depend on plugin load
-	 * order and leaves the closed upstream plugin on the site. Never disable or
-	 * alter another plugin automatically: the site owner must review the change.
-	 */
-	function legacy_plugin_conflict_notice() {
-		if ( ! current_user_can( 'activate_plugins' ) ) {
-			return;
-		}
-
-		$legacy_basename = 'anual-archive/annual_archive.php';
-		$active = get_option( 'active_plugins', array() );
-		$legacy_active = is_array( $active ) && in_array( $legacy_basename, $active, true );
-		if ( is_multisite() ) {
-			$network_active = get_site_option( 'active_sitewide_plugins', array() );
-			$legacy_active = $legacy_active || ( is_array( $network_active ) && isset( $network_active[ $legacy_basename ] ) );
-		}
-		if ( ! $legacy_active ) {
-			return;
-		}
-
-		echo '<div class="notice notice-warning"><p>';
-		esc_html_e(
-			'ChronoArchive: Annual Archive is also active. Both plugins use the [archives] and [arcpromat] shortcodes, which can conflict. Check your existing archive pages, then deactivate Annual Archive to complete the migration safely.',
-			'chronoarchive'
-		);
-		echo '</p></div>';
-	}
-
-	/**
 	 * Register plugin settings.
 	 */
 	function admin_init() {
@@ -330,32 +256,13 @@ class WP_Plugin_ChronoArchive {
 	}
 
 	/**
-	 * Validate settings before saving. Existing stored values are not migrated.
+	 * Allowlist the active option fields for saving and historical reads.
 	 *
 	 * @param mixed $input Form submission.
 	 * @return array<string, string>
 	 */
 	function sanitize_settings( $input ) {
 		$input = is_array( $input ) ? $input : array();
-
-		// manage_options may be held by a multisite subsite administrator,
-		// who intentionally lacks the edit_css (unfiltered_html) capability.
-		// Preserve existing settings without allowing that user to replace
-		// arbitrary CSS or self-approve an untrusted legacy value.
-		if ( current_user_can( 'edit_css' ) ) {
-			// WordPress passes unslashed values to the Settings API sanitizer.
-			$css = isset( $input['custom_css'] ) && is_string( $input['custom_css'] )
-				? substr( wp_strip_all_tags( $input['custom_css'] ), 0, 20000 )
-				: '';
-			$approved = '1';
-		} else {
-			$previous = $this->stored_options();
-			$css = isset( $previous['custom_css'] ) && is_string( $previous['custom_css'] )
-				? substr( $previous['custom_css'], 0, 20000 )
-				: '';
-			$approved = isset( $previous['custom_css_approved'] ) &&
-				'1' === $previous['custom_css_approved'] ? '1' : '';
-		}
 
 		// These defaults affect only shortcode attributes left unspecified.
 		// Always allowlist stored choices: option values may predate this UI.
@@ -368,14 +275,12 @@ class WP_Plugin_ChronoArchive {
 			? substr( sanitize_text_field( $input['default_select_text'] ), 0, 100 ) : '';
 
 		return array(
-			'custom_css' => $css,
-			'custom_css_approved' => $approved,
-			'use_cpt_archive' => ! empty( $input['use_cpt_archive'] ) ? '1' : '',
+			'use_cpt_archive' => ! empty( $input['use_cpt_archive'] ) && is_scalar( $input['use_cpt_archive'] ) ? '1' : '',
 			'default_type' => in_array( $type, array( 'yearly', 'monthly', 'weekly', 'daily', 'decade', 'alpha', 'postbypost' ), true ) ? $type : 'yearly',
 			'default_format' => in_array( $format, array( 'html', 'option' ), true ) ? $format : 'html',
 			'default_order' => in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC',
 			'default_limit' => $limit > 0 ? (string) $limit : '',
-			'default_show_post_count' => ! empty( $input['default_show_post_count'] ) ? '1' : '',
+			'default_show_post_count' => ! empty( $input['default_show_post_count'] ) && is_scalar( $input['default_show_post_count'] ) ? '1' : '',
 			'default_select_text' => $select_text,
 		);
 	}
@@ -386,15 +291,12 @@ class WP_Plugin_ChronoArchive {
 	 * @param string $hook Current admin page.
 	 */
 	function archive_admin_js_scripts( $hook ) {
-		global $pagenow;
 		if ( $hook === 'settings_page_' . $this->plugin_options_slug ) {
-			wp_enqueue_style( 'chronoarchive-admin', plugins_url( 'assets/css/admin-settings.css', __FILE__ ), array(), $this->version );
-			wp_enqueue_script( 'chronoarchive-admin', plugins_url( 'assets/js/admin-settings.js', __FILE__ ), array(), $this->version, true );
+			wp_enqueue_style( 'chronoarchive_admin', plugins_url( 'assets/css/admin-settings.css', CHRONOARCHIVE_PLUGIN_FILE ), array(), $this->version );
+			wp_enqueue_script( 'chronoarchive_admin', plugins_url( 'assets/js/admin-settings.js', CHRONOARCHIVE_PLUGIN_FILE ), array(), $this->version, true );
 		}
-		if ( $hook == 'widgets.php' && $pagenow != 'customize.php' ) {
-			$plugin_url = plugins_url() . '/' . dirname( plugin_basename(__FILE__) );
-			wp_register_script( 'archive-admin-script', $plugin_url . '/js/widget_form.js', array( 'jquery' ), '0.2', true );
-			wp_enqueue_script( 'archive-admin-script' );
+		if ( 'widgets.php' === $hook ) {
+			wp_enqueue_script( 'chronoarchive_widget_admin', plugins_url( 'js/widget_form.js', CHRONOARCHIVE_PLUGIN_FILE ), array( 'jquery' ), $this->version, true );
 		}
 	}
 
@@ -424,7 +326,7 @@ class WP_Plugin_ChronoArchive {
 		global $wpdb;
 
 		$start_day = self::start_of_week();
-		$cache_key = 'ca_grouped:' . md5( serialize( array(
+		$cache_key = 'chronoarchive_grouped:' . md5( serialize( array(
 			self::VERSION, $type, $post_type, $order, $limit, $start_day,
 			$last_changed, get_current_user_id(),
 		) ) );
@@ -450,7 +352,7 @@ class WP_Plugin_ChronoArchive {
 				break;
 			}
 		}
-		$cached = $cacheable ? wp_cache_get( $cache_key, 'posts' ) : false;
+		$cached = $cacheable ? wp_cache_get( $cache_key, 'chronoarchive_archives' ) : false;
 		if ( false !== $cached && is_array( $cached ) ) {
 			return $cached;
 		}
@@ -542,7 +444,7 @@ class WP_Plugin_ChronoArchive {
 			return (object) $row;
 		}, $rows );
 		if ( $cacheable ) {
-			wp_cache_set( $cache_key, $rows, 'posts' );
+			wp_cache_set( $cache_key, $rows, 'chronoarchive_archives' );
 		}
 		return $rows;
 	}
@@ -556,7 +458,7 @@ class WP_Plugin_ChronoArchive {
 	 * @return void|string Archive links output or return.
 	 */
 	static function wp_get_archives_advanced( $args = '' ) {
-		global $wpdb, $wp_locale;
+		global $wp_locale;
 
 		$defaults = array(
 			'type'            => 'yearly',
@@ -607,8 +509,6 @@ class WP_Plugin_ChronoArchive {
 		$limit_decimal = '' !== $limit_raw && 1 === preg_match( '/^[0-9]+$/D', $limit_raw );
 		$listing_limit = $limit_decimal ? absint( $limit_raw ) : 0;
 		$invalid_listing_limit = '' !== $limit_raw && ! $limit_decimal;
-		$limit_present = $invalid_listing_limit || $listing_limit > 0;
-		$r['limit'] = $limit_present ? ' LIMIT ' . $listing_limit : '';
 
 		$order = strtoupper( $r['order'] );
 		if ( $order !== 'ASC' ) {
@@ -622,15 +522,9 @@ class WP_Plugin_ChronoArchive {
 		// Separator for weekly archives.
 		$archive_week_separator = '&#8211;';
 
-		// Maintain the historic hook interface without EVER executing its SQL.
-		// A callback that changes the SQL must migrate to WordPress's native
-		// posts_where/posts_join hooks. Otherwise silently ignoring a custom
-		// restriction could broaden a public archive's visible content.
-		$sql_where = $wpdb->prepare( "WHERE post_type = %s AND post_status = 'publish'", $r['post_type'] );
-		$legacy_where = apply_filters( 'getarchives_where', $sql_where, $r );
-		$legacy_join = apply_filters( 'getarchives_join', '', $r );
-		if ( ! is_string( $legacy_where ) || $legacy_where !== $sql_where ||
-			! is_string( $legacy_join ) || '' !== trim( $legacy_join ) ) {
+		// A legacy SQL filter may enforce post visibility. Refuse to render
+		// in that case, without calling it or assembling an SQL fragment.
+		if ( has_filter( 'getarchives_where' ) || has_filter( 'getarchives_join' ) ) {
 			return '';
 		}
 
@@ -672,7 +566,7 @@ class WP_Plugin_ChronoArchive {
 					$output .= get_archives_link( $url, $text, $r['format'], $r['before'], $r['after'] );
 				}
 			}
-		// Yearly archives: grouped SQL and object-cache lookup.
+		// Yearly archives: grouped archive results and object-cache lookup.
 		} elseif ( 'yearly' == $r['type'] ) {
 			$results = self::grouped_archive_rows( 'yearly', $r['post_type'], $order, $listing_limit, $last_changed );
 			if ( $results ) {
@@ -698,7 +592,7 @@ class WP_Plugin_ChronoArchive {
 					$output .= get_archives_link( $url, $text, $r['format'], $r['before'], $r['after'] );
 				}
 			}
-		// Daily archives: grouped SQL and object-cache lookup.
+		// Daily archives: grouped archive results and object-cache lookup.
 		} elseif ( 'daily' == $r['type'] ) {
 			$results = self::grouped_archive_rows( 'daily', $r['post_type'], $order, $listing_limit, $last_changed );
 			if ( $results ) {
@@ -716,7 +610,7 @@ class WP_Plugin_ChronoArchive {
 					$output .= get_archives_link( $url, $text, $r['format'], $r['before'], $r['after'] );
 				}
 			}
-		// Weekly archives: grouped SQL and object-cache lookup.
+		// Weekly archives: grouped archive results and object-cache lookup.
 		} elseif ( 'weekly' == $r['type'] ) {
 			// Grouping and week boundaries are calculated by grouped_archive_rows().
 			$start_day = self::start_of_week();
@@ -727,7 +621,7 @@ class WP_Plugin_ChronoArchive {
 					$range = get_weekstartend( $result->week_start, $start_day );
 					$start_label = date_i18n( get_option( 'date_format' ), $range['start'] );
 					$end_label   = date_i18n( get_option( 'date_format' ), $range['end'] );
-					$args = array( 'chrono_week' => $result->week_start );
+					$args = array( 'chronoarchive_week' => $result->week_start );
 					if ( 'post' !== $r['post_type'] ) {
 						$args['post_type'] = $r['post_type'];
 					}
@@ -737,13 +631,13 @@ class WP_Plugin_ChronoArchive {
 					$output .= get_archives_link( $url, $text, $r['format'], $r['before'], $r['after'] );
 				}
 			}
-		// Decade archives: grouped SQL and object-cache lookup.
+		// Decade archives: grouped archive results and object-cache lookup.
 		} elseif ( 'decade' == $r['type'] ) {
 			$results = self::grouped_archive_rows( 'decade', $r['post_type'], $order, $listing_limit, $last_changed );
 			if ( $results ) {
 				$after = $r['after'];
 				foreach ( (array) $results as $result ) {
-					$url = add_query_arg( 'decade', absint( $result->decade ), get_year_link( absint( $result->decade ) ) );
+					$url = add_query_arg( 'chronoarchive_decade', absint( $result->decade ), get_year_link( absint( $result->decade ) ) );
 					if ( 'post' !== $r['post_type'] ) {
 						$url = add_query_arg( 'post_type', $r['post_type'], $url );
 					}
@@ -764,8 +658,7 @@ class WP_Plugin_ChronoArchive {
 			if ( $post_order !== 'DESC' ) {
 				$post_order = 'ASC';
 			}
-			// Structured WP_Query is the sole listing engine, independent of
-			// whether the old archive SQL hooks have no-op callbacks.
+			// Structured WP_Query is the sole listing engine.
 			$query_args = array(
 				'post_type'              => $r['post_type'],
 				'post_status'            => 'publish',
@@ -792,7 +685,7 @@ class WP_Plugin_ChronoArchive {
 					$listed_ids[ $result->ID ] = true;
 					if ( $result->post_date != '0000-00-00 00:00:00' ) {
 						$url = get_permalink( (int) $result->ID );
-						$filtered_title = $result->post_title ? apply_filters( 'the_title', $result->post_title, $result->ID ) : $result->ID;
+						$filtered_title = $result->post_title ? get_the_title( $result ) : $result->ID;
 						$text = is_scalar( $filtered_title ) ? wp_strip_all_tags( (string) $filtered_title ) : (string) $result->ID;
 						$output .= get_archives_link( $url, $text, $r['format'], $r['before'], $r['after'] );
 					}
@@ -857,8 +750,8 @@ class WP_Plugin_ChronoArchive {
 			'post_type'       => 'post',
 			'use_cpt_archive' => $this->options['use_cpt_archive']
 		);
-		$atts = shortcode_atts( $defaults, is_array( $atts ) ? $atts : array(), 'archives' );
-		// shortcode_atts() exposes the shortcode_atts_archives filter. A
+		$atts = shortcode_atts( $defaults, is_array( $atts ) ? $atts : array(), 'chronoarchive' );
+		// shortcode_atts() exposes the shortcode_atts_chronoarchive filter. A
 		// third-party filter can return unexpected types, including arrays.
 		// Normalize every field before WordPress string/escaping functions.
 		$atts = is_array( $atts ) ? wp_parse_args( $atts, $defaults ) : $defaults;
@@ -913,11 +806,11 @@ class WP_Plugin_ChronoArchive {
 					)
 				);
 			$select_id = wp_unique_id( 'chronoarchive-select-' );
-			wp_enqueue_script( 'chronoarchive-dropdown', plugins_url( 'assets/js/archive-dropdown.js', __FILE__ ), array(), $this->version, true );
+			wp_enqueue_script( 'chronoarchive_dropdown', plugins_url( 'assets/js/archive-dropdown.js', CHRONOARCHIVE_PLUGIN_FILE ), array(), $this->version, true );
 			$arc  = '<label for="' . esc_attr( $select_id ) . '" class="screen-reader-text">' . esc_html__( 'Choose archive', 'chronoarchive' ) . '</label>';
 			$arc .= '<select class="chronoarchive-select" name="archive-dropdown" id="' . esc_attr( $select_id ) . '">';
 			$arc .= '<option value="">' . esc_html( $dtitle ) . '</option>';
-			$arc .= WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+			$arc .= ChronoArchive_Plugin::wp_get_archives_advanced( array(
 				'type'            => $type,
 				'limit'           => $limit,
 				'format'          => 'option',
@@ -947,7 +840,7 @@ class WP_Plugin_ChronoArchive {
 				'echo'            => 0
 			);
 
-			$arc .= WP_Plugin_ChronoArchive::wp_get_archives_advanced( $arch_arr );
+			$arc .= ChronoArchive_Plugin::wp_get_archives_advanced( $arch_arr );
 			$arc .= '</' . $tag . '>';
 		}
 		return $arc;
@@ -996,27 +889,27 @@ class WP_Plugin_ChronoArchive {
 		$post_types = get_post_types( array( 'public' => true ), 'objects' );
 		?>
 		<div class="wrap chronoarchive-admin">
-			<header class="ca-hero">
-				<p class="ca-eyebrow"><?php esc_html_e( 'AMINO STUDIO / WORDPRESS', 'chronoarchive' ); ?></p>
+			<header class="chronoarchive-hero">
+				<p class="chronoarchive-eyebrow"><?php esc_html_e( 'AMINO STUDIO / WORDPRESS', 'chronoarchive' ); ?></p>
 				<h1><?php esc_html_e( 'ChronoArchive', 'chronoarchive' ); ?></h1>
 				<p><?php esc_html_e( 'Build chronological archives, tune your defaults and copy ready-to-use shortcodes. Everything in one place.', 'chronoarchive' ); ?></p>
-				<div class="ca-meta">
+				<div class="chronoarchive-meta">
 					<span><?php esc_html_e( '7 archive types', 'chronoarchive' ); ?></span>
 					<span><?php esc_html_e( 'Shortcodes & classic widget', 'chronoarchive' ); ?></span>
 					<span><?php esc_html_e( 'WordPress native', 'chronoarchive' ); ?></span>
 				</div>
 			</header>
 
-			<div class="ca-layout">
-				<section class="ca-panel" aria-labelledby="chronoarchive-settings-heading">
-					<div class="ca-panel-head">
+			<div class="chronoarchive-layout">
+				<section class="chronoarchive-panel" aria-labelledby="chronoarchive-settings-heading">
+					<div class="chronoarchive-panel-head">
 						<h2 id="chronoarchive-settings-heading"><?php esc_html_e( 'Global defaults', 'chronoarchive' ); ?></h2>
 						<p><?php esc_html_e( 'These values apply to shortcodes when an attribute is not specified. Existing shortcodes with explicit attributes keep their own choices.', 'chronoarchive' ); ?></p>
 					</div>
 					<form method="post" action="options.php">
 						<?php settings_fields( $this->domain ); ?>
-						<div class="ca-form-grid">
-							<div class="ca-field">
+						<div class="chronoarchive-form-grid">
+							<div class="chronoarchive-field">
 								<label for="chronoarchive-default-type"><?php esc_html_e( 'Archive type', 'chronoarchive' ); ?></label>
 								<select id="chronoarchive-default-type" name="<?php echo esc_attr( $this->options_name ); ?>[default_type]">
 									<?php foreach ( $types as $value => $label ) : ?>
@@ -1024,37 +917,37 @@ class WP_Plugin_ChronoArchive {
 									<?php endforeach; ?>
 								</select>
 							</div>
-							<div class="ca-field">
+							<div class="chronoarchive-field">
 								<label for="chronoarchive-default-format"><?php esc_html_e( 'Display style', 'chronoarchive' ); ?></label>
 								<select id="chronoarchive-default-format" name="<?php echo esc_attr( $this->options_name ); ?>[default_format]">
 									<option value="html" <?php selected( $options['default_format'], 'html' ); ?>><?php esc_html_e( 'Archive links', 'chronoarchive' ); ?></option>
 									<option value="option" <?php selected( $options['default_format'], 'option' ); ?>><?php esc_html_e( 'Dropdown selector', 'chronoarchive' ); ?></option>
 								</select>
 							</div>
-							<div class="ca-field">
+							<div class="chronoarchive-field">
 								<label for="chronoarchive-default-order"><?php esc_html_e( 'Sort direction', 'chronoarchive' ); ?></label>
 								<select id="chronoarchive-default-order" name="<?php echo esc_attr( $this->options_name ); ?>[default_order]">
 									<option value="DESC" <?php selected( $options['default_order'], 'DESC' ); ?>><?php esc_html_e( 'Newest first', 'chronoarchive' ); ?></option>
 									<option value="ASC" <?php selected( $options['default_order'], 'ASC' ); ?>><?php esc_html_e( 'Oldest first', 'chronoarchive' ); ?></option>
 								</select>
 							</div>
-							<div class="ca-field">
+							<div class="chronoarchive-field">
 								<label for="chronoarchive-default-limit"><?php esc_html_e( 'Maximum archive entries', 'chronoarchive' ); ?></label>
 								<input id="chronoarchive-default-limit" type="number" min="0" max="500" step="1"
 									name="<?php echo esc_attr( $this->options_name ); ?>[default_limit]"
 									value="<?php echo esc_attr( $options['default_limit'] ); ?>" placeholder="0" />
-								<p class="ca-help"><?php esc_html_e( '0 or blank means unlimited. Maximum: 500.', 'chronoarchive' ); ?></p>
+								<p class="chronoarchive-help"><?php esc_html_e( '0 or blank means unlimited. Maximum: 500.', 'chronoarchive' ); ?></p>
 							</div>
-							<div class="ca-field ca-span-2">
+							<div class="chronoarchive-field chronoarchive-span-2">
 								<label for="chronoarchive-default-select-text"><?php esc_html_e( 'Dropdown placeholder', 'chronoarchive' ); ?></label>
 								<input id="chronoarchive-default-select-text" type="text" maxlength="100"
 									name="<?php echo esc_attr( $this->options_name ); ?>[default_select_text]"
 									value="<?php echo esc_attr( $options['default_select_text'] ); ?>"
 									placeholder="<?php esc_attr_e( 'Select an archive…', 'chronoarchive' ); ?>" />
-								<p class="ca-help"><?php esc_html_e( 'Optional. Leave blank to use the translated WordPress label for each archive type.', 'chronoarchive' ); ?></p>
+								<p class="chronoarchive-help"><?php esc_html_e( 'Optional. Leave blank to use the translated WordPress label for each archive type.', 'chronoarchive' ); ?></p>
 							</div>
-							<div class="ca-span-2">
-								<label class="ca-toggle" for="chronoarchive-default-count">
+							<div class="chronoarchive-span-2">
+								<label class="chronoarchive-toggle" for="chronoarchive-default-count">
 									<input id="chronoarchive-default-count" type="checkbox" value="1"
 										name="<?php echo esc_attr( $this->options_name ); ?>[default_show_post_count]"
 										<?php checked( $options['default_show_post_count'], '1' ); ?> />
@@ -1065,9 +958,9 @@ class WP_Plugin_ChronoArchive {
 								</label>
 							</div>
 						</div>
-						<div class="ca-rule"></div>
+						<div class="chronoarchive-rule"></div>
 						<h3><?php esc_html_e( 'Custom post type URLs', 'chronoarchive' ); ?></h3>
-						<label class="ca-toggle" for="chronoarchive-cpt-archive">
+						<label class="chronoarchive-toggle" for="chronoarchive-cpt-archive">
 							<input type="checkbox" id="chronoarchive-cpt-archive"
 								name="<?php echo esc_attr( $this->options_name ); ?>[use_cpt_archive]"
 								value="1" <?php checked( $options['use_cpt_archive'], '1' ); ?> />
@@ -1076,63 +969,51 @@ class WP_Plugin_ChronoArchive {
 								<small><?php esc_html_e( 'Falls back to standard WordPress archive URLs when a public archive base is unavailable.', 'chronoarchive' ); ?></small>
 							</span>
 						</label>
-						<div class="ca-rule"></div>
-						<details class="ca-advanced">
-							<summary><?php esc_html_e( 'Advanced appearance · Custom CSS', 'chronoarchive' ); ?></summary>
-							<div class="ca-advanced-inner">
-								<div class="ca-field">
-									<label for="chronoarchive-custom-css"><?php esc_html_e( 'Custom CSS', 'chronoarchive' ); ?></label>
-									<textarea id="chronoarchive-custom-css"
-										name="<?php echo esc_attr( $this->options_name ); ?>[custom_css]"
-										rows="7" cols="70" <?php disabled( ! current_user_can( 'edit_css' ), true ); ?>><?php echo esc_textarea( $options['custom_css'] ); ?></textarea>
-									<p class="ca-help"><?php esc_html_e( 'Only administrators with the edit_css capability may change this field. Previously saved multisite CSS requires approval by an authorized administrator.', 'chronoarchive' ); ?></p>
-								</div>
-							</div>
-						</details>
-						<div class="ca-actions">
+						<p class="chronoarchive-help"><?php esc_html_e( 'For custom styles, use Additional CSS in the WordPress Site Editor or Customizer. Previous ChronoArchive CSS is retained in the old settings for manual recovery.', 'chronoarchive' ); ?></p>
+						<div class="chronoarchive-actions">
 							<?php submit_button( __( 'Save settings', 'chronoarchive' ), 'primary', 'submit', false ); ?>
-							<span class="ca-help"><?php esc_html_e( 'Applies to new shortcode output; no changes to post content.', 'chronoarchive' ); ?></span>
+							<span class="chronoarchive-help"><?php esc_html_e( 'Applies to new shortcode output; no changes to post content.', 'chronoarchive' ); ?></span>
 						</div>
 					</form>
 				</section>
 
-				<div class="ca-stack">
-					<section class="ca-panel" aria-labelledby="chronoarchive-builder-heading">
-						<div class="ca-panel-head">
+				<div class="chronoarchive-stack">
+					<section class="chronoarchive-panel" aria-labelledby="chronoarchive-builder-heading">
+						<div class="chronoarchive-panel-head">
 							<h2 id="chronoarchive-builder-heading"><?php esc_html_e( 'Shortcode builder', 'chronoarchive' ); ?></h2>
 							<p><?php esc_html_e( 'Choose your options and copy the result into a Shortcode block, page or post. Changes here do not save global settings.', 'chronoarchive' ); ?></p>
 						</div>
-						<div id="chronoarchive-builder" class="ca-builder-grid">
-							<div class="ca-field">
+						<div id="chronoarchive-builder" class="chronoarchive-builder-grid">
+							<div class="chronoarchive-field">
 								<label for="chronoarchive-build-type"><?php esc_html_e( 'Archive type', 'chronoarchive' ); ?></label>
-								<select id="chronoarchive-build-type" data-chrono-field="type">
+								<select id="chronoarchive-build-type" data-chronoarchive-field="type">
 									<?php foreach ( $types as $value => $label ) : ?>
 										<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $options['default_type'], $value ); ?>><?php echo esc_html( $label ); ?></option>
 									<?php endforeach; ?>
 								</select>
 							</div>
-							<div class="ca-field">
+							<div class="chronoarchive-field">
 								<label for="chronoarchive-build-format"><?php esc_html_e( 'Display', 'chronoarchive' ); ?></label>
-								<select id="chronoarchive-build-format" data-chrono-field="format">
+								<select id="chronoarchive-build-format" data-chronoarchive-field="format">
 									<option value="html" <?php selected( $options['default_format'], 'html' ); ?>><?php esc_html_e( 'Links', 'chronoarchive' ); ?></option>
 									<option value="option" <?php selected( $options['default_format'], 'option' ); ?>><?php esc_html_e( 'Dropdown', 'chronoarchive' ); ?></option>
 								</select>
 							</div>
-							<div class="ca-field">
+							<div class="chronoarchive-field">
 								<label for="chronoarchive-build-order"><?php esc_html_e( 'Sort direction', 'chronoarchive' ); ?></label>
-								<select id="chronoarchive-build-order" data-chrono-field="order">
+								<select id="chronoarchive-build-order" data-chronoarchive-field="order">
 									<option value="DESC" <?php selected( $options['default_order'], 'DESC' ); ?>><?php esc_html_e( 'Descending', 'chronoarchive' ); ?></option>
 									<option value="ASC" <?php selected( $options['default_order'], 'ASC' ); ?>><?php esc_html_e( 'Ascending', 'chronoarchive' ); ?></option>
 								</select>
 							</div>
-							<div class="ca-field">
+							<div class="chronoarchive-field">
 								<label for="chronoarchive-build-limit"><?php esc_html_e( 'Maximum entries', 'chronoarchive' ); ?></label>
-								<input id="chronoarchive-build-limit" type="number" min="0" max="500" step="1" data-chrono-field="limit"
+								<input id="chronoarchive-build-limit" type="number" min="0" max="500" step="1" data-chronoarchive-field="limit"
 									value="<?php echo esc_attr( $options['default_limit'] ); ?>" placeholder="0" />
 							</div>
-							<div class="ca-field ca-span-2">
+							<div class="chronoarchive-field chronoarchive-span-2">
 								<label for="chronoarchive-build-post-type"><?php esc_html_e( 'Post type', 'chronoarchive' ); ?></label>
-								<select id="chronoarchive-build-post-type" data-chrono-field="post_type">
+								<select id="chronoarchive-build-post-type" data-chronoarchive-field="post_type">
 									<?php foreach ( $post_types as $post_type ) : ?>
 										<?php if ( is_post_type_viewable( $post_type ) ) : ?>
 											<option value="<?php echo esc_attr( $post_type->name ); ?>" <?php selected( $post_type->name, 'post' ); ?>><?php echo esc_html( $post_type->label ); ?></option>
@@ -1140,54 +1021,54 @@ class WP_Plugin_ChronoArchive {
 									<?php endforeach; ?>
 								</select>
 							</div>
-							<div id="chronoarchive-builder-placeholder-group" class="ca-field ca-span-2"
+							<div id="chronoarchive-builder-placeholder-group" class="chronoarchive-field chronoarchive-span-2"
 								<?php if ( 'option' !== $options['default_format'] ) : ?>hidden<?php endif; ?>>
 								<label for="chronoarchive-build-select-text"><?php esc_html_e( 'Dropdown placeholder', 'chronoarchive' ); ?></label>
-								<input id="chronoarchive-build-select-text" type="text" maxlength="100" data-chrono-field="select_text"
+								<input id="chronoarchive-build-select-text" type="text" maxlength="100" data-chronoarchive-field="select_text"
 									value="<?php echo esc_attr( $options['default_select_text'] ); ?>" />
 							</div>
-							<div class="ca-span-2">
-								<label class="ca-toggle" for="chronoarchive-build-count">
-									<input id="chronoarchive-build-count" type="checkbox" data-chrono-field="count"
+							<div class="chronoarchive-span-2">
+								<label class="chronoarchive-toggle" for="chronoarchive-build-count">
+									<input id="chronoarchive-build-count" type="checkbox" data-chronoarchive-field="count"
 										<?php checked( $options['default_show_post_count'], '1' ); ?> />
 									<span><?php esc_html_e( 'Include post counts', 'chronoarchive' ); ?></span>
 								</label>
 							</div>
 						</div>
-						<div class="ca-output">
-							<span class="ca-output-label"><?php esc_html_e( 'Your shortcode', 'chronoarchive' ); ?></span>
+						<div class="chronoarchive-output">
+							<span class="chronoarchive-output-label"><?php esc_html_e( 'Your shortcode', 'chronoarchive' ); ?></span>
 							<code id="chronoarchive-generated" tabindex="0">[chronoarchive type="yearly"]</code>
-							<div class="ca-output-bar">
-								<span class="ca-help"><?php esc_html_e( 'Explicit options override global defaults.', 'chronoarchive' ); ?></span>
-								<button type="button" class="button button-primary ca-copy-button"
-									data-chrono-copy="chronoarchive-generated"
-									data-chrono-copied="<?php esc_attr_e( 'Shortcode copied', 'chronoarchive' ); ?>"
-									data-chrono-copy-failed="<?php esc_attr_e( 'Select the shortcode and copy manually', 'chronoarchive' ); ?>"><?php esc_html_e( 'Copy shortcode', 'chronoarchive' ); ?></button>
+							<div class="chronoarchive-output-bar">
+								<span class="chronoarchive-help"><?php esc_html_e( 'Explicit options override global defaults.', 'chronoarchive' ); ?></span>
+								<button type="button" class="button button-primary chronoarchive-copy-button"
+									data-chronoarchive-copy="chronoarchive-generated"
+									data-chronoarchive-copied="<?php esc_attr_e( 'Shortcode copied', 'chronoarchive' ); ?>"
+									data-chronoarchive-copy-failed="<?php esc_attr_e( 'Select the shortcode and copy manually', 'chronoarchive' ); ?>"><?php esc_html_e( 'Copy shortcode', 'chronoarchive' ); ?></button>
 							</div>
 						</div>
-						<p id="chronoarchive-copy-status" class="ca-copy-status" role="status" aria-live="polite"></p>
+						<p id="chronoarchive-copy-status" class="chronoarchive-copy-status" role="status" aria-live="polite"></p>
 					</section>
-					<section class="ca-panel" aria-labelledby="chronoarchive-examples-heading">
-						<div class="ca-panel-head">
+					<section class="chronoarchive-panel" aria-labelledby="chronoarchive-examples-heading">
+						<div class="chronoarchive-panel-head">
 							<h2 id="chronoarchive-examples-heading"><?php esc_html_e( 'Ready-made shortcodes', 'chronoarchive' ); ?></h2>
 							<p><?php esc_html_e( 'Quick examples for common archive layouts.', 'chronoarchive' ); ?></p>
 						</div>
-						<div class="ca-preset-list">
+						<div class="chronoarchive-preset-list">
 							<?php foreach ( $examples as $index => $example ) : ?>
-								<div class="ca-preset">
+								<div class="chronoarchive-preset">
 									<div>
-										<span class="ca-preset-name"><?php echo esc_html( $example[0] ); ?></span>
+										<span class="chronoarchive-preset-name"><?php echo esc_html( $example[0] ); ?></span>
 										<code id="chronoarchive-example-<?php echo esc_attr( $index ); ?>" tabindex="0"><?php echo esc_html( $example[1] ); ?></code>
 									</div>
 									<button type="button" class="button button-secondary"
-										data-chrono-copy="chronoarchive-example-<?php echo esc_attr( $index ); ?>"
-										data-chrono-copied="<?php esc_attr_e( 'Example copied', 'chronoarchive' ); ?>"
-										data-chrono-copy-failed="<?php esc_attr_e( 'Select the shortcode and copy manually', 'chronoarchive' ); ?>"><?php esc_html_e( 'Copy', 'chronoarchive' ); ?></button>
+										data-chronoarchive-copy="chronoarchive-example-<?php echo esc_attr( $index ); ?>"
+										data-chronoarchive-copied="<?php esc_attr_e( 'Example copied', 'chronoarchive' ); ?>"
+										data-chronoarchive-copy-failed="<?php esc_attr_e( 'Select the shortcode and copy manually', 'chronoarchive' ); ?>"><?php esc_html_e( 'Copy', 'chronoarchive' ); ?></button>
 								</div>
 							<?php endforeach; ?>
 						</div>
-						<div class="ca-reference">
-							<p><?php esc_html_e( 'Use the Shortcode block in the WordPress editor. The legacy aliases [archives] and [arcpromat] also remain supported.', 'chronoarchive' ); ?></p>
+						<div class="chronoarchive-reference">
+							<p><?php esc_html_e( 'Use the Shortcode block in the WordPress editor. Review archive content from earlier versions and replace ChronoArchive aliases with [chronoarchive].', 'chronoarchive' ); ?></p>
 							<details>
 								<summary><?php esc_html_e( 'All supported attributes', 'chronoarchive' ); ?></summary>
 								<dl>
@@ -1213,54 +1094,28 @@ class WP_Plugin_ChronoArchive {
 	}
 
 	/**
-	 * Read the current site's saved options, including the historic key.
-	 *
-	 * @return array Saved option values.
-	 */
-	private function stored_options() {
-		$saved_options = get_option( $this->options_name );
-		// Preserve settings from historic installations without trusting types.
-		if ( ! is_array( $saved_options ) || empty( $saved_options ) ) {
-			$saved_options = get_option( $this->domain . 'options' );
-		}
-		return is_array( $saved_options ) ? $saved_options : array();
-	}
-
-	/**
-	 * Set options from saved values or defaults.
+	 * Load site-specific settings. The legacy options stay available for
+	 * rollback and manual recovery. Only current fields enter runtime state.
 	 */
 	function _set_options() {
-		$saved_options = $this->stored_options();
-		$this->options['custom_css'] = isset( $saved_options['custom_css'] ) &&
-			is_string( $saved_options['custom_css'] )
-			? substr( $saved_options['custom_css'], 0, 20000 )
-			: '';
-		$this->options['custom_css_approved'] = isset( $saved_options['custom_css_approved'] ) &&
-			is_string( $saved_options['custom_css_approved'] ) &&
-			'1' === $saved_options['custom_css_approved'] ? '1' : '';
-		$this->options['use_cpt_archive'] = ! empty( $saved_options['use_cpt_archive'] ) &&
-			is_scalar( $saved_options['use_cpt_archive'] )
-			? '1'
-			: '';
-		$type = isset( $saved_options['default_type'] ) && is_string( $saved_options['default_type'] ) ? sanitize_key( $saved_options['default_type'] ) : '';
-		$format = isset( $saved_options['default_format'] ) && is_string( $saved_options['default_format'] ) ? sanitize_key( $saved_options['default_format'] ) : '';
-		$order = isset( $saved_options['default_order'] ) && is_string( $saved_options['default_order'] ) ? strtoupper( $saved_options['default_order'] ) : '';
-		$limit = isset( $saved_options['default_limit'] ) && is_scalar( $saved_options['default_limit'] ) ? (string) $saved_options['default_limit'] : '';
-		$this->options['default_type'] = in_array( $type, array( 'yearly', 'monthly', 'weekly', 'daily', 'decade', 'alpha', 'postbypost' ), true ) ? $type : 'yearly';
-		$this->options['default_format'] = in_array( $format, array( 'html', 'option' ), true ) ? $format : 'html';
-		$this->options['default_order'] = in_array( $order, array( 'ASC', 'DESC' ), true ) ? $order : 'DESC';
-		$this->options['default_limit'] = preg_match( '/^[0-9]{1,4}$/D', $limit ) && absint( $limit ) > 0 ? (string) min( 500, absint( $limit ) ) : '';
-		$this->options['default_show_post_count'] = ! empty( $saved_options['default_show_post_count'] ) && is_scalar( $saved_options['default_show_post_count'] ) ? '1' : '';
-		$this->options['default_select_text'] = isset( $saved_options['default_select_text'] ) && is_string( $saved_options['default_select_text'] )
-			? substr( sanitize_text_field( $saved_options['default_select_text'] ), 0, 100 ) : '';
+		$saved_options = get_option( $this->options_name );
+		if ( ! is_array( $saved_options ) ) {
+			// These keys are read-only and are never registered for new writes.
+			$saved_options = get_option( 'WP_ChronoArchive_options' );
+			if ( ! is_array( $saved_options ) || empty( $saved_options ) ) {
+				$saved_options = get_option( 'ChronoArchiveoptions' );
+			}
+		}
+		$this->options = $this->sanitize_settings( $saved_options );
 	}
 
-} // end class WP_Plugin_ChronoArchive
+} // end class ChronoArchive_Plugin
 
 /**
  * Instantiate the ChronoArchive plugin.
  */
-$WP_Plugin_ChronoArchive = new WP_Plugin_ChronoArchive();
+global $chronoarchive_plugin;
+$chronoarchive_plugin = new ChronoArchive_Plugin();
 
 /**
  * ChronoArchive Widget Class.
@@ -1288,7 +1143,7 @@ class ChronoArchive_Widget extends WP_Widget {
 			'classname'   => 'ChronoArchive_Widget',
 			'description' => __( 'Display daily, weekly, monthly or yearly archives with a sidebar widget or shortcode', 'chronoarchive' )
 		);
-		parent::__construct( 'ChronoArchive_Widget', __( 'ChronoArchive', 'chronoarchive' ), $widget_ops );
+		parent::__construct( 'chronoarchive_widget', __( 'ChronoArchive', 'chronoarchive' ), $widget_ops );
 	}
 
 	/**
@@ -1306,22 +1161,22 @@ class ChronoArchive_Widget extends WP_Widget {
 		$after_title   = isset( $args['after_title'] ) && is_string( $args['after_title'] ) ? $args['after_title'] : '';
 		$instance = is_array( $instance ) ? $instance : array();
 
-		$format         = empty( $instance['format'] ) ? 'html' : apply_filters( 'widget_format', $instance['format'] );
+		$format         = empty( $instance['format'] ) ? 'html' : apply_filters( 'chronoarchive_widget_format', $instance['format'] );
 		$format         = is_string( $format ) && in_array( $format, array( 'html', 'option', 'link', 'custom' ), true ) ? $format : 'html';
-		$type           = empty( $instance['type'] ) ? 'yearly' : apply_filters( 'widget_type', $instance['type'] );
-		$before_raw    = empty( $instance['before'] ) ? '' : apply_filters( 'widget_before', $instance['before'] );
-		$after_raw     = empty( $instance['after'] ) ? '' : apply_filters( 'widget_after', $instance['after'] );
+		$type           = empty( $instance['type'] ) ? 'yearly' : apply_filters( 'chronoarchive_widget_type', $instance['type'] );
+		$before_raw    = empty( $instance['before'] ) ? '' : apply_filters( 'chronoarchive_widget_before', $instance['before'] );
+		$after_raw     = empty( $instance['after'] ) ? '' : apply_filters( 'chronoarchive_widget_after', $instance['after'] );
 		$before         = wp_kses_post( is_scalar( $before_raw ) ? (string) $before_raw : '' );
 		$after          = wp_kses_post( is_scalar( $after_raw ) ? (string) $after_raw : '' );
-		$limit          = apply_filters( 'widget_limit', isset( $instance['limit'] ) ? $instance['limit'] : '' );
+		$limit          = apply_filters( 'chronoarchive_widget_limit', isset( $instance['limit'] ) ? $instance['limit'] : '' );
 		$title          = apply_filters( 'widget_title', self::legacy_text( $instance, 'title' ), $instance, $this->id_base );
 		$show_post_count= empty( $instance['show_post_count'] ) ? 0 : $instance['show_post_count'];
-		$order          = empty( $instance['order'] ) ? 'DESC' : apply_filters( 'widget_order', $instance['order'] );
-		$alpha_order    = empty( $instance['alpha_order'] ) ? 'ASC' : apply_filters( 'widget_alpha_order', $instance['alpha_order'] );
-		$post_order     = empty( $instance['post_order'] ) ? 'DESC' : apply_filters( 'widget_post_order', $instance['post_order'] );
-		$select_text    = empty( $instance['select_text'] ) ? '' : apply_filters( 'widget_slelect_text', $instance['select_text'] );
+		$order          = empty( $instance['order'] ) ? 'DESC' : apply_filters( 'chronoarchive_widget_order', $instance['order'] );
+		$alpha_order    = empty( $instance['alpha_order'] ) ? 'ASC' : apply_filters( 'chronoarchive_widget_alpha_order', $instance['alpha_order'] );
+		$post_order     = empty( $instance['post_order'] ) ? 'DESC' : apply_filters( 'chronoarchive_widget_post_order', $instance['post_order'] );
+		$select_text    = empty( $instance['select_text'] ) ? '' : apply_filters( 'chronoarchive_widget_select_text', $instance['select_text'] );
 		$select_text    = is_scalar( $select_text ) ? sanitize_text_field( (string) $select_text ) : '';
-		$post_type      = empty( $instance['post_type'] ) ? 'post' : apply_filters( 'widget_post_type', $instance['post_type'] );
+		$post_type      = empty( $instance['post_type'] ) ? 'post' : apply_filters( 'chronoarchive_widget_post_type', $instance['post_type'] );
 
 		if ( empty( $show_post_count ) && ! empty( $instance['showcount'] ) ) {
 			$show_post_count = $instance['showcount'];
@@ -1334,13 +1189,13 @@ class ChronoArchive_Widget extends WP_Widget {
 
 		if ( $format == 'option' ) {
 			$select_id = wp_unique_id( 'chronoarchive-select-' );
-			wp_enqueue_script( 'chronoarchive-dropdown', plugins_url( 'assets/js/archive-dropdown.js', __FILE__ ), array(), WP_Plugin_ChronoArchive::VERSION, true );
+			wp_enqueue_script( 'chronoarchive_dropdown', plugins_url( 'assets/js/archive-dropdown.js', CHRONOARCHIVE_PLUGIN_FILE ), array(), ChronoArchive_Plugin::VERSION, true );
 			$dtitle = $select_text ? $select_text : ( $type == 'monthly' ? __( 'Select Month', 'chronoarchive' ) : ( $type == 'weekly' ? __( 'Select Week', 'chronoarchive' ) : ( $type == 'daily' ? __( 'Select Day', 'chronoarchive' ) : ( $type == 'postbypost' || $type == 'alpha' ? __( 'Select Post', 'chronoarchive' ) : __( 'Select Year', 'chronoarchive' ) ) ) ) );
 			?>
 			<label for="<?php echo esc_attr( $select_id ); ?>" class="screen-reader-text"><?php esc_html_e( 'Choose archive', 'chronoarchive' ); ?></label>
 			<select name="archive-dropdown" id="<?php echo esc_attr( $select_id ); ?>" class="chronoarchive-select">
 				<option value=""><?php echo esc_html( $dtitle ); ?></option>
-				<?php WP_Plugin_ChronoArchive::wp_get_archives_advanced( apply_filters( 'widget_archive_dropdown_args', array(
+				<?php ChronoArchive_Plugin::wp_get_archives_advanced( apply_filters( 'chronoarchive_widget_archive_dropdown_args', array(
 					'type'            => $type,
 					'format'          => 'option',
 					'show_post_count' => $show_post_count,
@@ -1355,7 +1210,7 @@ class ChronoArchive_Widget extends WP_Widget {
 		} else {
 			?>
 			<ul>
-				<?php WP_Plugin_ChronoArchive::wp_get_archives_advanced( apply_filters( 'widget_archive_args', array(
+				<?php ChronoArchive_Plugin::wp_get_archives_advanced( apply_filters( 'chronoarchive_widget_archive_args', array(
 					'type'            => $type,
 					'limit'           => $limit,
 					'format'          => $format,
@@ -1446,7 +1301,7 @@ class ChronoArchive_Widget extends WP_Widget {
 		</p>
 		<p>
 			<label><?php esc_html_e( 'Archive type:', 'chronoarchive' ); ?>
-				<select name="<?php echo esc_attr( $this->get_field_name( 'type' ) ); ?>" id="<?php echo esc_attr( $this->get_field_id( 'type' ) ); ?>" class="annual_archive_type_select">
+				<select name="<?php echo esc_attr( $this->get_field_name( 'type' ) ); ?>" id="<?php echo esc_attr( $this->get_field_id( 'type' ) ); ?>" class="chronoarchive_widget_type_select">
 					<?php
 						$types_arr = array(
 							'daily'     => __( 'Daily', 'chronoarchive' ),
@@ -1465,22 +1320,22 @@ class ChronoArchive_Widget extends WP_Widget {
 						foreach ( $types_arr as $key => $value ) {
 							// WordPress core selected() will print the safe selected attribute.
 							// Set data attribute for ordering fields.
-							$data_att = 'wrap_' . $this->get_field_id( 'order' );
+							$data_att = 'chronoarchive_wrap_' . $this->get_field_id( 'order' );
 							if ( $key == 'alpha' ) {
-								$data_att = 'wrap_' . $this->get_field_id( 'alpha_order' );
+								$data_att = 'chronoarchive_wrap_' . $this->get_field_id( 'alpha_order' );
 								if ( $key == $type ) {
 									$order_style = 'style="display: none;"';
 									$alpha_style = '';
 								}
 							}
 							if ( $key == 'postbypost' ) {
-								$data_att = 'wrap_' . $this->get_field_id( 'post_order' );
+								$data_att = 'chronoarchive_wrap_' . $this->get_field_id( 'post_order' );
 								if ( $key == $type ) {
 									$order_style = 'style="display: none;"';
 									$post_style  = '';
 								}
 							}
-							echo '<option value="' . esc_attr( $key ) . '" data-orderfield="' . esc_attr( $data_att ) . '"' . selected( $key, $type ? $type : 'yearly', false ) . '>' . esc_html( $value ) . '</option>';
+							echo '<option value="' . esc_attr( $key ) . '" data-chronoarchive-order-field="' . esc_attr( $data_att ) . '"' . selected( $key, $type ? $type : 'yearly', false ) . '>' . esc_html( $value ) . '</option>';
 						}
 					?>
 				</select>
@@ -1542,17 +1397,17 @@ class ChronoArchive_Widget extends WP_Widget {
 			<label for="<?php echo esc_attr( $this->get_field_id( 'limit' ) ); ?>"><?php esc_html_e( 'Number of archives to display:', 'chronoarchive' ); ?></label>
 			<input class="widefat" style="width: 50px;" id="<?php echo esc_attr( $this->get_field_id( 'limit' ) ); ?>" name="<?php echo esc_attr( $this->get_field_name( 'limit' ) ); ?>" type="text" value="<?php echo esc_attr( $limit ); ?>" />
 		</p>
-		<p id="wrap_<?php echo esc_attr( $this->get_field_id( 'order' ) ); ?>" class="order_<?php echo esc_attr( $this->get_field_id( 'type' ) ); ?>" <?php if ( '' !== $order_style ) : ?>style="display: none;"<?php endif; ?>>
+		<p id="chronoarchive_wrap_<?php echo esc_attr( $this->get_field_id( 'order' ) ); ?>" class="chronoarchive_order_<?php echo esc_attr( $this->get_field_id( 'type' ) ); ?>" <?php if ( '' !== $order_style ) : ?>style="display: none;"<?php endif; ?>>
 			<label for="<?php echo esc_attr( $this->get_field_id( 'order' ) ); ?>"><?php esc_html_e( 'Sort order:', 'chronoarchive' ); ?></label>
 			<input id="<?php echo esc_attr( $this->get_field_id( 'order' ) ); ?>" name="<?php echo esc_attr( $this->get_field_name( 'order' ) ); ?>" type="radio" value="DESC" <?php checked( $order, 'DESC' ); ?> /> DESC
 			<input name="<?php echo esc_attr( $this->get_field_name( 'order' ) ); ?>" type="radio" value="ASC" <?php checked( $order, 'ASC' ); ?> /> ASC
 		</p>
-		<p id="wrap_<?php echo esc_attr( $this->get_field_id( 'alpha_order' ) ); ?>" class="order_<?php echo esc_attr( $this->get_field_id( 'type' ) ); ?>" <?php if ( '' !== $alpha_style ) : ?>style="display: none;"<?php endif; ?>>
+		<p id="chronoarchive_wrap_<?php echo esc_attr( $this->get_field_id( 'alpha_order' ) ); ?>" class="chronoarchive_order_<?php echo esc_attr( $this->get_field_id( 'type' ) ); ?>" <?php if ( '' !== $alpha_style ) : ?>style="display: none;"<?php endif; ?>>
 			<label for="<?php echo esc_attr( $this->get_field_id( 'alpha_order' ) ); ?>"><?php esc_html_e( 'Alpha order:', 'chronoarchive' ); ?></label>
 			<input id="<?php echo esc_attr( $this->get_field_id( 'alpha_order' ) ); ?>" name="<?php echo esc_attr( $this->get_field_name( 'alpha_order' ) ); ?>" type="radio" value="DESC" <?php checked( $alpha_order, 'DESC' ); ?> /> DESC
 			<input name="<?php echo esc_attr( $this->get_field_name( 'alpha_order' ) ); ?>" type="radio" value="ASC" <?php checked( $alpha_order, 'ASC' ); ?> /> ASC
 		</p>
-		<p id="wrap_<?php echo esc_attr( $this->get_field_id( 'post_order' ) ); ?>" class="order_<?php echo esc_attr( $this->get_field_id( 'type' ) ); ?>" <?php if ( '' !== $post_style ) : ?>style="display: none;"<?php endif; ?>>
+		<p id="chronoarchive_wrap_<?php echo esc_attr( $this->get_field_id( 'post_order' ) ); ?>" class="chronoarchive_order_<?php echo esc_attr( $this->get_field_id( 'type' ) ); ?>" <?php if ( '' !== $post_style ) : ?>style="display: none;"<?php endif; ?>>
 			<label for="<?php echo esc_attr( $this->get_field_id( 'post_order' ) ); ?>"><?php esc_html_e( 'Post order:', 'chronoarchive' ); ?></label>
 			<input id="<?php echo esc_attr( $this->get_field_id( 'post_order' ) ); ?>" name="<?php echo esc_attr( $this->get_field_name( 'post_order' ) ); ?>" type="radio" value="DESC" <?php checked( $post_order, 'DESC' ); ?> /> DESC
 			<input name="<?php echo esc_attr( $this->get_field_name( 'post_order' ) ); ?>" type="radio" value="ASC" <?php checked( $post_order, 'ASC' ); ?> /> ASC
@@ -1564,8 +1419,8 @@ class ChronoArchive_Widget extends WP_Widget {
 /**
  * Register ChronoArchive_Widget.
  */
-function ChronoArchive_register_widget() {
-	register_widget( 'ChronoArchive_Widget' );
+function chronoarchive_register_widget() {
+	register_widget( ChronoArchive_Widget::class );
 }
-add_action( 'widgets_init', 'ChronoArchive_register_widget' );
+add_action( 'widgets_init', 'chronoarchive_register_widget' );
 

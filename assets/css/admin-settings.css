@@ -1,21 +1,21 @@
 /* ChronoArchive settings dashboard. Every rule is scoped to this plugin. */
 .chronoarchive-admin {
-	--ca-ink: #20212b;
-	--ca-muted: #656979;
-	--ca-line: #dfe1e9;
-	--ca-accent: #7954ae;
-	--ca-lilac: #ca9eff;
-	--ca-surface: #fff;
+	--chronoarchive-ink: #20212b;
+	--chronoarchive-muted: #656979;
+	--chronoarchive-line: #dfe1e9;
+	--chronoarchive-accent: #7954ae;
+	--chronoarchive-lilac: #ca9eff;
+	--chronoarchive-surface: #fff;
 	max-width: 1360px;
 	margin: 22px 24px 36px 0;
-	color: var(--ca-ink);
+	color: var(--chronoarchive-ink);
 }
 .chronoarchive-admin *,
 .chronoarchive-admin *::before,
 .chronoarchive-admin *::after {
 	box-sizing: border-box;
 }
-.chronoarchive-admin .ca-hero {
+.chronoarchive-admin .chronoarchive-hero {
 	background: linear-gradient(117deg, #22202c 0%, #343041 62%, #4a365f 100%);
 	color: #fff;
 	border-radius: 13px;
@@ -23,7 +23,7 @@
 	position: relative;
 	overflow: hidden;
 }
-.chronoarchive-admin .ca-hero::after {
+.chronoarchive-admin .chronoarchive-hero::after {
 	content: "";
 	position: absolute;
 	top: -90px;
@@ -33,7 +33,7 @@
 	background: radial-gradient(circle, rgba(202,158,255,.17), transparent 72%);
 	pointer-events: none;
 }
-.chronoarchive-admin .ca-eyebrow {
+.chronoarchive-admin .chronoarchive-eyebrow {
 	font-size: 11px;
 	font-weight: 700;
 	letter-spacing: .16em;
@@ -41,7 +41,7 @@
 	color: #e0c9ff;
 	margin: 0 0 8px;
 }
-.chronoarchive-admin .ca-hero h1 {
+.chronoarchive-admin .chronoarchive-hero h1 {
 	color: #fff;
 	font-size: 30px;
 	font-weight: 650;
@@ -49,20 +49,20 @@
 	line-height: 1.2;
 	margin: 0 0 9px;
 }
-.chronoarchive-admin .ca-hero p {
+.chronoarchive-admin .chronoarchive-hero p {
 	color: #e0dbe7;
 	margin: 0;
 	max-width: 670px;
 	font-size: 13px;
 	line-height: 1.65;
 }
-.chronoarchive-admin .ca-meta {
+.chronoarchive-admin .chronoarchive-meta {
 	margin-top: 15px;
 	display: flex;
 	gap: 8px;
 	flex-wrap: wrap;
 }
-.chronoarchive-admin .ca-meta span {
+.chronoarchive-admin .chronoarchive-meta span {
 	display: inline-flex;
 	align-items: center;
 	padding: 5px 11px;
@@ -73,30 +73,30 @@
 	font-size: 11px;
 	font-weight: 600;
 }
-.chronoarchive-admin .ca-layout {
+.chronoarchive-admin .chronoarchive-layout {
 	display: grid;
 	grid-template-columns: minmax(0, 1.12fr) minmax(350px, .88fr);
 	gap: 16px;
 	margin-top: 16px;
 	align-items: start;
 }
-.chronoarchive-admin .ca-stack {
+.chronoarchive-admin .chronoarchive-stack {
 	display: grid;
 	gap: 16px;
 	min-width: 0;
 }
-.chronoarchive-admin .ca-panel {
+.chronoarchive-admin .chronoarchive-panel {
 	padding: 24px;
-	background: var(--ca-surface);
-	border: 1px solid var(--ca-line);
+	background: var(--chronoarchive-surface);
+	border: 1px solid var(--chronoarchive-line);
 	border-radius: 12px;
 	box-shadow: 0 3px 14px rgba(24,25,38,.035);
 	min-width: 0;
 }
-.chronoarchive-admin .ca-panel-head {
+.chronoarchive-admin .chronoarchive-panel-head {
 	margin: 0 0 20px;
 }
-.chronoarchive-admin .ca-panel h2 {
+.chronoarchive-admin .chronoarchive-panel h2 {
 	font-size: 18px;
 	line-height: 1.3;
 	font-weight: 650;
@@ -104,38 +104,38 @@
 	letter-spacing: -.023em;
 	margin: 0 0 5px;
 }
-.chronoarchive-admin .ca-panel h3 {
+.chronoarchive-admin .chronoarchive-panel h3 {
 	font-size: 14px;
 	margin: 0 0 7px;
 }
-.chronoarchive-admin .ca-panel-head p,
-.chronoarchive-admin .ca-help {
+.chronoarchive-admin .chronoarchive-panel-head p,
+.chronoarchive-admin .chronoarchive-help {
 	font-size: 12px;
-	color: var(--ca-muted);
+	color: var(--chronoarchive-muted);
 	line-height: 1.55;
 	margin: 0;
 }
-.chronoarchive-admin .ca-form-grid,
-.chronoarchive-admin .ca-builder-grid {
+.chronoarchive-admin .chronoarchive-form-grid,
+.chronoarchive-admin .chronoarchive-builder-grid {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 15px;
 }
-.chronoarchive-admin .ca-field {
+.chronoarchive-admin .chronoarchive-field {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
 	min-width: 0;
 }
-.chronoarchive-admin .ca-field > label {
+.chronoarchive-admin .chronoarchive-field > label {
 	font-size: 12px;
 	font-weight: 600;
 	color: #34313c;
 }
-.chronoarchive-admin .ca-field input[type="text"],
-.chronoarchive-admin .ca-field input[type="number"],
-.chronoarchive-admin .ca-field select,
-.chronoarchive-admin .ca-field textarea {
+.chronoarchive-admin .chronoarchive-field input[type="text"],
+.chronoarchive-admin .chronoarchive-field input[type="number"],
+.chronoarchive-admin .chronoarchive-field select,
+.chronoarchive-admin .chronoarchive-field textarea {
 	width: 100%;
 	max-width: none;
 	min-height: 38px;
@@ -148,26 +148,26 @@
 	font-size: 13px;
 	box-shadow: none;
 }
-.chronoarchive-admin .ca-field textarea {
+.chronoarchive-admin .chronoarchive-field textarea {
 	font-family: Consolas, Monaco, monospace;
 	line-height: 1.55;
 	min-height: 136px;
 	resize: vertical;
 }
-.chronoarchive-admin .ca-field input:focus,
-.chronoarchive-admin .ca-field select:focus,
-.chronoarchive-admin .ca-field textarea:focus {
-	border-color: var(--ca-accent);
-	box-shadow: 0 0 0 1px var(--ca-accent);
+.chronoarchive-admin .chronoarchive-field input:focus,
+.chronoarchive-admin .chronoarchive-field select:focus,
+.chronoarchive-admin .chronoarchive-field textarea:focus {
+	border-color: var(--chronoarchive-accent);
+	box-shadow: 0 0 0 1px var(--chronoarchive-accent);
 	outline: none;
 }
-.chronoarchive-admin .ca-field .ca-help {
+.chronoarchive-admin .chronoarchive-field .chronoarchive-help {
 	font-size: 11px;
 }
-.chronoarchive-admin .ca-span-2 {
+.chronoarchive-admin .chronoarchive-span-2 {
 	grid-column: 1 / -1;
 }
-.chronoarchive-admin .ca-toggle {
+.chronoarchive-admin .chronoarchive-toggle {
 	display: flex;
 	align-items: flex-start;
 	gap: 9px;
@@ -176,81 +176,81 @@
 	color: #34313c;
 	cursor: pointer;
 }
-.chronoarchive-admin .ca-toggle input {
+.chronoarchive-admin .chronoarchive-toggle input {
 	flex: 0 0 auto;
 	margin: 1px 0 0;
-	accent-color: var(--ca-accent);
+	accent-color: var(--chronoarchive-accent);
 }
-.chronoarchive-admin .ca-toggle strong {
+.chronoarchive-admin .chronoarchive-toggle strong {
 	display: block;
 	font-size: 12px;
 }
-.chronoarchive-admin .ca-toggle small {
+.chronoarchive-admin .chronoarchive-toggle small {
 	display: block;
-	color: var(--ca-muted);
+	color: var(--chronoarchive-muted);
 	font-size: 11px;
 	font-weight: 400;
 	margin-top: 3px;
 }
-.chronoarchive-admin .ca-rule {
+.chronoarchive-admin .chronoarchive-rule {
 	border-top: 1px solid #ececf0;
 	margin: 22px 0;
 }
-.chronoarchive-admin .ca-advanced {
+.chronoarchive-admin .chronoarchive-advanced {
 	border: 1px solid #e2e2ea;
 	border-radius: 7px;
 	margin: 0;
 	overflow: hidden;
 }
-.chronoarchive-admin .ca-advanced summary {
+.chronoarchive-admin .chronoarchive-advanced summary {
 	cursor: pointer;
 	padding: 12px 14px;
 	font-size: 12px;
 	font-weight: 650;
 	background: #f8f7fa;
 }
-.chronoarchive-admin .ca-advanced[open] summary {
+.chronoarchive-admin .chronoarchive-advanced[open] summary {
 	border-bottom: 1px solid #e2e2ea;
 }
-.chronoarchive-admin .ca-advanced-inner {
+.chronoarchive-admin .chronoarchive-advanced-inner {
 	padding: 15px;
 }
-.chronoarchive-admin .ca-actions {
+.chronoarchive-admin .chronoarchive-actions {
 	display: flex;
 	align-items: center;
 	gap: 14px;
 	margin-top: 21px;
 }
-.chronoarchive-admin .ca-actions .button-primary,
-.chronoarchive-admin .ca-copy-button.button-primary {
+.chronoarchive-admin .chronoarchive-actions .button-primary,
+.chronoarchive-admin .chronoarchive-copy-button.button-primary {
 	background: #7351a2;
 	border-color: #7351a2;
 	box-shadow: none;
 	color: #fff;
 }
-.chronoarchive-admin .ca-actions .button-primary:hover,
-.chronoarchive-admin .ca-copy-button.button-primary:hover {
+.chronoarchive-admin .chronoarchive-actions .button-primary:hover,
+.chronoarchive-admin .chronoarchive-copy-button.button-primary:hover {
 	background: #604189;
 	border-color: #604189;
 	color: #fff;
 }
-.chronoarchive-admin .ca-builder-grid {
+.chronoarchive-admin .chronoarchive-builder-grid {
 	margin-bottom: 18px;
 }
-.chronoarchive-admin .ca-output {
+.chronoarchive-admin .chronoarchive-output {
 	border: 1px solid #dedce7;
 	border-radius: 8px;
 	overflow: hidden;
 	background: #29252f;
 }
-.chronoarchive-admin .ca-output-label {
+.chronoarchive-admin .chronoarchive-output-label {
 	display: block;
 	font-size: 11px;
 	font-weight: 600;
 	color: #d9c7f0;
 	padding: 12px 14px 0;
 }
-.chronoarchive-admin .ca-output code {
+.chronoarchive-admin .chronoarchive-output code {
 	display: block;
 	padding: 10px 14px 15px;
 	background: transparent;
@@ -260,7 +260,7 @@
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
-.chronoarchive-admin .ca-output-bar {
+.chronoarchive-admin .chronoarchive-output-bar {
 	background: #f7f6fa;
 	border-top: 1px solid #dedce7;
 	display: flex;
@@ -269,20 +269,20 @@
 	gap: 10px;
 	padding: 10px 12px;
 }
-.chronoarchive-admin .ca-output-bar .ca-help {
+.chronoarchive-admin .chronoarchive-output-bar .chronoarchive-help {
 	margin-right: auto;
 }
-.chronoarchive-admin .ca-copy-status {
+.chronoarchive-admin .chronoarchive-copy-status {
 	font-size: 12px;
 	color: #604189;
 	min-height: 18px;
 	margin: 10px 0 0;
 }
-.chronoarchive-admin .ca-preset-list {
+.chronoarchive-admin .chronoarchive-preset-list {
 	display: grid;
 	gap: 0;
 }
-.chronoarchive-admin .ca-preset {
+.chronoarchive-admin .chronoarchive-preset {
 	padding: 12px 0;
 	border-top: 1px solid #eeeef2;
 	display: grid;
@@ -290,18 +290,18 @@
 	gap: 10px;
 	align-items: center;
 }
-.chronoarchive-admin .ca-preset:first-child {
+.chronoarchive-admin .chronoarchive-preset:first-child {
 	border-top: 0;
 	padding-top: 0;
 }
-.chronoarchive-admin .ca-preset-name {
+.chronoarchive-admin .chronoarchive-preset-name {
 	display: block;
 	font-size: 12px;
 	font-weight: 650;
 	color: #34313c;
 	margin-bottom: 6px;
 }
-.chronoarchive-admin .ca-preset code {
+.chronoarchive-admin .chronoarchive-preset code {
 	display: block;
 	font-size: 11px;
 	line-height: 1.5;
@@ -312,7 +312,7 @@
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
-.chronoarchive-admin .ca-reference {
+.chronoarchive-admin .chronoarchive-reference {
 	margin-top: 13px;
 	padding: 12px;
 	background: #f8f7fa;
@@ -321,23 +321,23 @@
 	line-height: 1.7;
 	color: #5f5d69;
 }
-.chronoarchive-admin .ca-reference details summary {
+.chronoarchive-admin .chronoarchive-reference details summary {
 	cursor: pointer;
 	font-weight: 650;
 	color: #42334e;
 }
-.chronoarchive-admin .ca-reference dl {
+.chronoarchive-admin .chronoarchive-reference dl {
 	display: grid;
 	grid-template-columns: auto 1fr;
 	gap: 7px 13px;
 	margin: 12px 0 0;
 }
-.chronoarchive-admin .ca-reference dt code {
+.chronoarchive-admin .chronoarchive-reference dt code {
 	color: #553b71;
 	background: #eee9f4;
 	font-size: 11px;
 }
-.chronoarchive-admin .ca-reference dd {
+.chronoarchive-admin .chronoarchive-reference dd {
 	margin: 0;
 }
 .chronoarchive-admin [hidden] {
@@ -348,10 +348,10 @@
 	outline-offset: 2px;
 }
 @media (max-width: 1140px) {
-	.chronoarchive-admin .ca-layout {
+	.chronoarchive-admin .chronoarchive-layout {
 		grid-template-columns: 1fr;
 	}
-	.chronoarchive-admin .ca-stack {
+	.chronoarchive-admin .chronoarchive-stack {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
@@ -359,31 +359,31 @@
 	.chronoarchive-admin {
 		margin-right: 10px;
 	}
-	.chronoarchive-admin .ca-hero {
+	.chronoarchive-admin .chronoarchive-hero {
 		padding: 20px;
 	}
-	.chronoarchive-admin .ca-hero h1 {
+	.chronoarchive-admin .chronoarchive-hero h1 {
 		font-size: 25px;
 	}
-	.chronoarchive-admin .ca-stack {
+	.chronoarchive-admin .chronoarchive-stack {
 		grid-template-columns: 1fr;
 	}
-	.chronoarchive-admin .ca-panel {
+	.chronoarchive-admin .chronoarchive-panel {
 		padding: 18px;
 	}
 }
 @media (max-width: 490px) {
-	.chronoarchive-admin .ca-form-grid,
-	.chronoarchive-admin .ca-builder-grid {
+	.chronoarchive-admin .chronoarchive-form-grid,
+	.chronoarchive-admin .chronoarchive-builder-grid {
 		grid-template-columns: 1fr;
 	}
-	.chronoarchive-admin .ca-span-2 {
+	.chronoarchive-admin .chronoarchive-span-2 {
 		grid-column: 1;
 	}
-	.chronoarchive-admin .ca-preset {
+	.chronoarchive-admin .chronoarchive-preset {
 		grid-template-columns: 1fr;
 	}
-	.chronoarchive-admin .ca-output-bar {
+	.chronoarchive-admin .chronoarchive-output-bar {
 		flex-wrap: wrap;
 	}
 }

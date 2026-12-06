@@ -1,9 +1,9 @@
 === ChronoArchive ===
-Contributors: aminostudio
+Contributors: aminostudiofr
 Tags: archives, shortcode, widget, date archives, custom post types
 Requires at least: 6.5
 Tested up to: 7.1
-Stable tag: 2.1.0
+Stable tag: 2.1.1
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -22,9 +22,9 @@ Supported archive modes:
 * A dropdown selector or regular archive links.
 * A classic WordPress widget and the Shortcode block.
 
-The recommended shortcode is `[chronoarchive]`. The historical `[archives]` and `[arcpromat]` aliases remain available for compatibility.
+Use the `[chronoarchive]` shortcode. If you have archive content from a previous version, see the migration instructions below.
 
-**Settings & shortcode builder:** In WordPress, open **Settings → ChronoArchive** to configure the default archive type, display (links or dropdown), sort direction, maximum entries, post counts and dropdown placeholder. These defaults apply only when the shortcode does not specify an attribute. The same screen provides a live shortcode generator, copy buttons, six examples, public post type selection, a complete attribute reference and advanced CSS settings.
+**Settings & shortcode builder:** In WordPress, open **Settings → ChronoArchive** to configure the default archive type, display (links or dropdown), sort direction, maximum entries, post counts and dropdown placeholder. These defaults apply only when the shortcode does not specify an attribute. The same screen provides a live shortcode generator, copy buttons, six examples, public post type selection and a complete attribute reference.
 
 The generator emits explicit attributes, so a copied shortcode remains consistent if the site-wide defaults change later. The classic widget retains its own per-widget options.
 
@@ -38,7 +38,7 @@ Examples:
 
 `[chronoarchive type="monthly" format="option" select_text="Choose a month"]`
 
-ChronoArchive validates shortcode and widget settings, restricts custom CSS and queries published posts from supported public post types through WordPress. To report a possible security vulnerability, use the private maintainer contact below.
+ChronoArchive validates shortcode and widget settings and queries published posts from supported public post types through WordPress. To report a possible security vulnerability, use the private maintainer contact below.
 
 Source code and bug reports: https://github.com/aminostudio/chronoarchive
 
@@ -60,15 +60,19 @@ The plugin is tested against WordPress 6.5.5 and the most recent WordPress versi
 
 = Does ChronoArchive support old shortcodes? =
 
-Yes. `[archives]` and `[arcpromat]` are retained. Prefer `[chronoarchive]` for new sites.
+ChronoArchive keeps `[chronoarchive]` and the classic widget. Identify any `[archives]` and `[arcpromat]` shortcodes that were intended for ChronoArchive. In those blocks, posts or widgets, replace the tag with `[chronoarchive]` and keep its attributes. Leave content that belongs to another plugin unchanged. ChronoArchive does not edit saved content or claim those historical tags.
 
-= Should Annual Archive stay active after migrating? =
+= What happened to my previously saved CSS? =
 
-No. Both extensions register the `[archives]` and `[arcpromat]` shortcodes, so running them together can produce unpredictable results. Back up your site, check the archived pages and widgets, then deactivate Annual Archive. ChronoArchive displays an administrator-only warning when it detects that both are active. It never disables another plugin automatically.
+Use the Additional CSS feature in the WordPress Site Editor (block themes) or in the Customizer (classic themes). Previously saved styles remain in their original database option for manual recovery and rollback. Have a site administrator review the rules before moving them to WordPress. See the [migration guide](https://github.com/aminostudio/chronoarchive/blob/release/2.1.1-rc.1/docs/WPORG-REVIEW-2.1.1.md) for recovery instructions.
+
+= Do I need to update widget filters or saved archive links? =
+
+Move callbacks for the old plugin-specific `widget_*` hooks to their `chronoarchive_widget_*` counterparts. WordPress's native `widget_title` filter is unchanged. For manually saved archive links, replace `chrono_week` with `chronoarchive_week` and replace `decade` with `chronoarchive_decade`. Keep the rest of the URL.
 
 = Do legacy getarchives_where and getarchives_join PHP filters still change ChronoArchive queries? =
 
-No. ChronoArchive 2.1.0 no longer executes custom SQL fragments from these historic filters. For safety, a callback that changes either SQL fragment causes ChronoArchive to display no results rather than silently discard a potentially important content restriction. No-op callbacks remain compatible.
+ChronoArchive uses WordPress queries and does not run these SQL-fragment callbacks. When either legacy hook has callbacks registered, ChronoArchive displays no results to preserve any content restrictions they may enforce. Update or remove those registrations before using ChronoArchive.
 
 For customization, migrate to WordPress's supported `posts_where`, `posts_join` or `pre_get_posts` hooks using safe parameterization. Target only ChronoArchive queries by checking `$query->get( 'chronoarchive_origin' )` in your callback. ChronoArchive uses paginated `WP_Query` and groups public, published posts in PHP. On a site with many posts, check performance and object caching before deploying.
 
@@ -89,6 +93,13 @@ Please report vulnerabilities privately through the maintainer's contact informa
 Amino Studio develops and maintains ChronoArchive. The project repository contains its source code, technical documentation and release history.
 
 == Changelog ==
+
+= 2.1.1 =
+
+* Removed the plugin CSS editor and all frontend output of custom CSS. Old settings remain recoverable for manual migration to WordPress Additional CSS.
+* Stopped registering the shared `[archives]` and `[arcpromat]` tags. Existing `[chronoarchive]` shortcodes and the classic widget remain supported.
+* Prefixed plugin-specific widget hooks, settings, archive query parameters and cache identifiers.
+* Resolve every bundled asset through the main plugin file and update the WordPress.org contributor account.
 
 = 2.1.0 =
 
@@ -133,6 +144,10 @@ Amino Studio develops and maintains ChronoArchive. The project repository contai
 * This development version was not a public security-certified release.
 
 == Upgrade Notice ==
+
+= 2.1.1 =
+
+Back up your site. Change ChronoArchive-owned [archives] and [arcpromat] tags to [chronoarchive], migrate widget callbacks and saved archive URLs, and review old CSS before moving it to WordPress Additional CSS. Saved content and legacy CSS are kept for manual recovery.
 
 = 2.1.0 =
 

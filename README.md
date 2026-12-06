@@ -5,7 +5,7 @@
 <p align="center"><strong>Chronological archives for WordPress, redesigned with care for compatibility, accessibility and security.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/aminostudio/chronoarchive/compare/main...release/2.1.0-rc.1">Release candidate</a> ·
+  <a href="https://github.com/aminostudio/chronoarchive/compare/release/2.1.0-rc.1...release/2.1.1-rc.1">Release candidate</a> ·
   <a href="https://github.com/aminostudio/chronoarchive/issues">Issues &amp; roadmap</a> ·
   <a href="https://github.com/aminostudio/chronoarchive/actions">Quality checks</a> ·
   <a href="https://aminostudio.fr/">Amino/STUDIO</a>
@@ -30,9 +30,9 @@ ChronoArchive supports **yearly, monthly, weekly, daily and decade archives**, a
 [chronoarchive type="postbypost" limit="20"]
 ```
 
-Existing `[archives]` and `[arcpromat]` shortcodes remain supported.
+Identify archive content that uses the retired `[archives]` or `[arcpromat]` tags and update ChronoArchive-owned content to `[chronoarchive]`. The [migration guide](docs/WPORG-REVIEW-2.1.1.md) covers saved CSS, widget filters and archived URLs.
 
-> **2.1.0 release candidate.** Follow the [WordPress.org checklist and LAB acceptance procedure](docs/HANDOFF-RELEASE-2.1.0.md) before distribution. The candidate ZIP is available through the release candidate’s GitHub Actions checks.
+> **2.1.1 review candidate.** Follow the [WordPress.org review, migration and acceptance guide](docs/WPORG-REVIEW-2.1.1.md) before distribution. The candidate ZIP is available through the release candidate’s GitHub Actions checks.
 
 ### How we're building it
 

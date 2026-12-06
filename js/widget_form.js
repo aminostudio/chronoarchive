@@ -24,19 +24,13 @@
  * THE SOFTWARE.
  */
 
-(function($){
-	$(document).on('change', '.annual_archive_type_select', function(event) {
-		var sel_id = this.id;
-		var sel_opt = $('option:selected', this).attr('data-orderfield');
-		//console.log(sel_id, sel_opt);
-		$('.order_' + sel_id).each(function(index) {
-			//console.log(index, $(this).attr('id'));
-			if ($(this).attr('id') == sel_opt) {
-				$(this).show();
-			} else {
-				$(this).hide();
-			}
+(function ($) {
+	'use strict';
+
+	$(document).on('change', '.chronoarchive_widget_type_select', function () {
+		var selectedRow = $('option:selected', this).attr('data-chronoarchive-order-field');
+		$('.chronoarchive_order_' + $.escapeSelector(this.id)).each(function () {
+			$(this).toggle(this.id === selectedRow);
 		});
 	});
 })(jQuery);
-
