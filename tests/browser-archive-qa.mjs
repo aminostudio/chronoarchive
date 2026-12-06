@@ -101,25 +101,21 @@ try {
 
   const containerFixture = page.locator('#chrono-xss-fixture');
   assert.equal(await containerFixture.count(), 1, 'Stored container fixture must render');
-  assert.equal(await containerFixture.locator('ul').count(), 6,
-    'Three aliases and both container variants render safe lists');
-  assert.ok(await containerFixture.locator('a').count() >= 6, 'Each list preserves archive links');
+  assert.equal(await containerFixture.locator('ul').count(), 2,
+    'Both malformed container variants render safe lists');
+  assert.ok(await containerFixture.locator('a').count() >= 2, 'Each list preserves archive links');
   assert.equal(await containerFixture.locator('[data-ca-probe], [onmouseover], [onerror], [onclick], script, svg, iframe').count(), 0,
     'Malformed shortcode containers must not add attributes or elements');
-  pass('Three shortcode aliases reject malformed attributes in the browser DOM');
+  pass('Shortcode rejects malformed container attributes in the browser DOM');
 
-  // A historic administrator CSS option can contain raw HTML from an
-  // unpatched installation. The test stores a literal </style><script>
-  // in the disposable database, bypassing the current save sanitizer
-  // intentionally, and verifies the frontend's separate output boundary.
-  const customStyle = page.locator('style#chronoarchive-custom-inline-css');
-  assert.equal(await customStyle.count(), 1, 'Legacy CSS is enqueued via WordPress style API');
-  assert.ok((await customStyle.textContent()).includes('.chrono-css-check'),
-    'Expected harmless part of legacy CSS remains available');
-  assert.equal(await page.locator('script#ca-admin-css-xss').count(), 0,
-    'Legacy saved CSS cannot break out into a live script element');
-  assert.deepEqual(unexpectedDialogs, [], 'Legacy CSS rendering opens no dialog');
-  pass('Historic administrator CSS HTML breakout neutralized in browser DOM');
+  assert.equal((await page.locator('#chronoarchive-legacy-shortcodes').innerText()).trim(), '[archives] [arcpromat]',
+    'ChronoArchive leaves historical content untouched');
+  const retiredStyle = await page.locator('#chronoarchive-css-fixture').evaluate(
+    (node) => getComputedStyle(node).getPropertyValue('--chronoarchive-retired-test')
+  );
+  assert.equal(retiredStyle.trim(), '', 'Saved CSS from old versions must have no browser effect');
+  assert.equal(await page.locator('style#chronoarchive-custom-inline-css').count(), 0);
+  pass('Historical shortcode content and inactive CSS verified in Chromium');
 
   // WordPress redirects /?page_id=ID to the canonical pretty URL once
   // rewrites are enabled. A no-op selection must preserve that actual URL.
@@ -155,10 +151,10 @@ try {
   assert.deepEqual(unexpectedDialogs, [], 'Rejected dropdown destinations open no dialog');
   pass('Off-origin and non-HTTP dropdown destinations refused');
 
-  const week = page.locator('a[href*="chrono_week=2019-12-30"]').first();
+  const week = page.locator('a[href*="chronoarchive_week=2019-12-30"]').first();
   assert.equal(await week.count(), 1, 'Cross-year week link generated');
   await Promise.all([
-    page.waitForURL((url) => url.searchParams.get('chrono_week') === '2019-12-30', { waitUntil: 'load' }),
+    page.waitForURL((url) => url.searchParams.get('chronoarchive_week') === '2019-12-30', { waitUntil: 'load' }),
     week.click(),
   ]);
   await page.waitForLoadState('load');
@@ -170,10 +166,10 @@ try {
   pass('Clicking archive link navigates to both years in one ISO week');
 
   await openQa();
-  const decade = page.locator('a[href*="decade=2010"]').first();
+  const decade = page.locator('a[href*="chronoarchive_decade=2010"]').first();
   assert.equal(await decade.count(), 1, 'Decade link generated');
   await Promise.all([
-    page.waitForURL((url) => url.searchParams.get('decade') === '2010', { waitUntil: 'load' }),
+    page.waitForURL((url) => url.searchParams.get('chronoarchive_decade') === '2010', { waitUntil: 'load' }),
     decade.click(),
   ]);
   await page.waitForLoadState('load');
@@ -199,25 +195,24 @@ try {
   assert.ok((await page.locator('body').innerText()).includes('CA HTTP Boundary Dec'));
   pass('Real change event loads same-origin yearly archive');
 
-  // Both legacy shortcode aliases must navigate using their own dropdowns,
-  // not merely render labels or inherit another select's event handling.
+  // Other shortcode instances must use their own labelled select elements.
   for (const scenario of [
-    { index: 1, optionText: /December 2019/i, fixture: 'CA HTTP Boundary Dec', name: '[archives] monthly dropdown' },
-    { index: 2, optionText: /\b2019\b/, fixture: 'CA HTTP Boundary Dec', name: '[arcpromat] yearly dropdown' },
+    { index: 1, optionText: /December 2019/i, fixture: 'CA HTTP Boundary Dec', name: 'Monthly dropdown' },
+    { index: 2, optionText: /\b2019\b/, fixture: 'CA HTTP Boundary Dec', name: 'Second yearly dropdown' },
   ]) {
     await openQa();
-    const aliasSelect = page.locator('select.chronoarchive-select').nth(scenario.index);
-    const aliasOption = await aliasSelect.evaluate((node, regexSource) => {
+    const archiveSelect = page.locator('select.chronoarchive-select').nth(scenario.index);
+    const archiveOption = await archiveSelect.evaluate((node, regexSource) => {
       const pattern = new RegExp(regexSource.source, regexSource.flags);
       const match = [...node.options].find((option) => pattern.test(option.textContent));
       return match?.value ?? null;
     }, { source: scenario.optionText.source, flags: scenario.optionText.flags });
-    assert.ok(aliasOption, scenario.name + ' has a matching option');
-    const destination = new URL(aliasOption, qaURL);
+    assert.ok(archiveOption, scenario.name + ' has a matching option');
+    const destination = new URL(archiveOption, qaURL);
     assert.equal(destination.origin, new URL(qaURL).origin, scenario.name + ' remains same-origin');
     await Promise.all([
       page.waitForURL((url) => url.href === destination.href, { waitUntil: 'load' }),
-      aliasSelect.selectOption(aliasOption),
+      archiveSelect.selectOption(archiveOption),
     ]);
     assert.ok((await page.locator('body').innerText()).includes(scenario.fixture),
       scenario.name + ' resolves the expected published post');
@@ -225,8 +220,8 @@ try {
   }
 
   for (const [url, kind] of [
-    ['/?year=2024&chrono_week=2024-02-31', 'malformed ISO week'],
-    ['/?year=2010&decade=2015', 'non-boundary decade'],
+    ['/?year=2024&chronoarchive_week=2024-02-31', 'malformed ISO week'],
+    ['/?year=2010&chronoarchive_decade=2015', 'non-boundary decade'],
   ]) {
     const response = await page.goto(new URL(url, base).href);
     assert.equal(response?.status(), 404, kind + ' must return HTTP 404');
@@ -244,27 +239,31 @@ try {
     page.locator('#wp-submit').click(),
   ]);
   const adminResponse = await page.goto(
-    new URL('/wp-admin/options-general.php?page=ChronoArchive-options', base).href,
+    new URL('/wp-admin/options-general.php?page=chronoarchive_options', base).href,
     { waitUntil: 'load' }
   );
   assert.equal(adminResponse?.status(), 200, 'ChronoArchive settings admin loads');
   assert.equal(await page.locator('#chronoarchive-builder').count(), 1);
   assert.equal(await page.locator('#chronoarchive-default-type').count(), 1);
   assert.equal(await page.locator('#chronoarchive-default-format').count(), 1);
-  assert.equal(await page.locator('#chronoarchive-custom-css').count(), 1);
-  assert.equal(await page.locator('.ca-preset').count(), 6);
+  assert.equal(await page.locator('#chronoarchive-custom-css').count(), 0);
+  assert.ok(await page.getByText('For custom styles, use Additional CSS', { exact: false }).isVisible());
+  assert.equal(await page.locator('.chronoarchive-preset').count(), 6);
   assert.equal(await page.locator('script[src*="/assets/js/admin-settings.js"]').count(), 1);
   assert.equal(await page.locator('link[href*="/assets/css/admin-settings.css"]').count(), 1);
   assert.equal(await page.getByText('Fork of Annual Archive', { exact: false }).count(), 0,
     'No visible fork/footer text in the refreshed settings page');
-  pass('Native settings admin renders custom layout, presets and scoped assets');
+  pass('Native settings admin renders presets, scoped assets and WordPress CSS guidance');
+  if (process.env.CHRONO_BROWSER_SCREENSHOT) {
+    await page.screenshot({ path: process.env.CHRONO_BROWSER_SCREENSHOT, fullPage: true });
+  }
 
-  await page.locator('[data-chrono-field="type"]').selectOption('monthly');
-  await page.locator('[data-chrono-field="format"]').selectOption('option');
-  await page.locator('[data-chrono-field="order"]').selectOption('ASC');
-  await page.locator('[data-chrono-field="limit"]').fill('4');
-  await page.locator('[data-chrono-field="count"]').check();
-  await page.locator('[data-chrono-field="select_text"]').fill('Browse by month');
+  await page.locator('[data-chronoarchive-field="type"]').selectOption('monthly');
+  await page.locator('[data-chronoarchive-field="format"]').selectOption('option');
+  await page.locator('[data-chronoarchive-field="order"]').selectOption('ASC');
+  await page.locator('[data-chronoarchive-field="limit"]').fill('4');
+  await page.locator('[data-chronoarchive-field="count"]').check();
+  await page.locator('[data-chronoarchive-field="select_text"]').fill('Browse by month');
   const shortcode = await page.locator('#chronoarchive-generated').innerText();
   for (const segment of [
     'type="monthly"', 'format="option"', 'order="ASC"', 'limit="4"',
@@ -275,22 +274,20 @@ try {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
     origin: new URL(base).origin,
   });
-  await page.locator('[data-chrono-copy="chronoarchive-generated"]').click();
+  await page.locator('[data-chronoarchive-copy="chronoarchive-generated"]').click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   assert.equal(copied, shortcode, 'Real copy button transfers the generated shortcode');
   assert.ok((await page.locator('#chronoarchive-copy-status').innerText()).includes('Shortcode copied'));
-  await page.locator('[data-chrono-field="type"]').selectOption('alpha');
-  await page.locator('[data-chrono-field="format"]').selectOption('html');
+  await page.locator('[data-chronoarchive-field="type"]').selectOption('alpha');
+  await page.locator('[data-chronoarchive-field="format"]').selectOption('html');
   assert.ok((await page.locator('#chronoarchive-generated').innerText()).includes('alpha_order="ASC"'),
     'Alphabetical sort direction is explicit');
-  await page.locator('[data-chrono-field="type"]').selectOption('postbypost');
+  await page.locator('[data-chronoarchive-field="type"]').selectOption('postbypost');
   assert.ok((await page.locator('#chronoarchive-generated').innerText()).includes('post_order="ASC"'),
     'Post-by-post sort direction is explicit');
   pass('Shortcode builder updates live and copies into system clipboard');
 
-  // Only the SECOND permalink-mode run writes settings. That deliberately
-  // happens after every frontend security fixture is complete, so a settings
-  // save cannot remove the intentionally hostile legacy CSS before QA.
+  // The pretty permalink run verifies the WordPress Settings API POST.
   if (process.env.CHRONO_BROWSER_TEST_SAVE === '1') {
     await page.locator('#chronoarchive-default-type').selectOption('monthly');
     await page.locator('#chronoarchive-default-format').selectOption('option');
@@ -306,7 +303,7 @@ try {
     // a settings-updated query argument. The meaningful success criterion is
     // persisted values reloaded from WordPress, not incidental URL metadata.
     const saveUrl = new URL(page.url());
-    assert.equal(saveUrl.searchParams.get('page'), 'ChronoArchive-options',
+    assert.equal(saveUrl.searchParams.get('page'), 'chronoarchive_options',
       'Settings API returns to ChronoArchive admin after POST: URL=' + saveUrl);
     assert.equal(await page.locator('#chronoarchive-default-type').inputValue(), 'monthly');
     assert.equal(await page.locator('#chronoarchive-default-format').inputValue(), 'option');

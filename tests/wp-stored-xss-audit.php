@@ -56,13 +56,13 @@ $audit_user_id = wp_insert_user( array(
 if ( is_wp_error( $audit_user_id ) ) {
     throw new RuntimeException( $audit_user_id->get_error_message() );
 }
-$audit_plugin = new WP_Plugin_ChronoArchive();
+$audit_plugin = new ChronoArchive_Plugin();
 $audit_widget = new ChronoArchive_Widget();
 try {
     wp_set_current_user( $audit_user_id );
     $audit_check( 'Contributor fixture has neither unfiltered HTML nor settings capabilities',
         ! current_user_can( 'unfiltered_html' ) && ! current_user_can( 'manage_options' ) && ! current_user_can( 'publish_posts' ) );
-    foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
+    foreach ( array( 'chronoarchive' ) as $alias ) {
         foreach ( array( 'ul onmouseover=0', 'img/src=x/onerror=0', 'svg/onload=0' ) as $tag ) {
             $content = '[' . $alias . ' tag="' . $tag . '" type="yearly" limit="2"]';
             $id = wp_insert_post( array(
@@ -116,41 +116,19 @@ try {
     $audit_widget->form( $legacy_instance );
     $audit_check( 'Raw inherited widget admin fields are inert', $audit_safe_dom( ob_get_clean() ) );
 
-    foreach ( array(
-        '</style><script>/* fixture */</script>',
-        '</StYlE ><img src=x onerror=0>',
-        '<!--</style><svg/onload=0>',
-        '</textarea><script>/* fixture */</script>',
-        '&lt;/style&gt;&lt;script&gt;/* fixture */&lt;/script&gt;',
-        '\\3c /style\\3e \\3c script\\3e /* fixture */',
-    ) as $index => $css ) {
-        update_option( 'WP_ChronoArchive_options', array( 'custom_css' => $css, 'custom_css_approved' => '1' ) );
-        $audit_plugin->_set_options();
-        $safe_css = WP_Plugin_ChronoArchive::safe_custom_css( $css );
-        $audit_check( 'Legacy CSS cannot break out of HTML style (' . $index . ')',
-            false === strpos( $safe_css, '<' ) && $audit_safe_dom( '<style>' . $safe_css . '</style>' ) );
-        ob_start();
-        $audit_plugin->options_page();
-        $settings_html = ob_get_clean();
-        $audit_check( 'Stored CSS cannot break out of settings textarea (' . $index . ')',
-            1 === substr_count( $settings_html, '</textarea>' ) && $audit_safe_dom( $settings_html ) );
-    }
-    // A restricted single-site administrator models DISALLOW_UNFILTERED_HTML
-    // without redefining global constants. Multisite is tested separately.
-    wp_set_current_user( $audit_user_id );
-    $restricted_admin = new WP_User( $audit_user_id );
-    $restricted_admin->set_role( 'administrator' );
-    $restricted_admin->add_cap( 'unfiltered_html', false );
-    wp_set_current_user( 0 );
-    wp_set_current_user( $audit_user_id );
-    $audit_check( 'Restricted administrator can manage settings but cannot edit CSS',
-        current_user_can( 'manage_options' ) && ! current_user_can( 'edit_css' ) );
-    update_option( 'WP_ChronoArchive_options', array( 'custom_css' => '.trusted{color:green}', 'custom_css_approved' => '' ) );
-    $saved = $audit_plugin->sanitize_settings( array(
-        'custom_css' => '</style><script>/* fixture */</script>', 'custom_css_approved' => '1',
-    ) );
-    $audit_check( 'Restricted administrator cannot overwrite CSS or forge approval',
-        '.trusted{color:green}' === $saved['custom_css'] && '' === $saved['custom_css_approved'] );
+    $retired_css = '.chronoarchive-stored-css-fixture { color: darkorchid; }';
+    update_option( 'WP_ChronoArchive_options', array( 'custom_css' => $retired_css, 'custom_css_approved' => '1' ) );
+    $audit_plugin->_set_options();
+    ob_start();
+    $audit_plugin->options_page();
+    $settings_html = ob_get_clean();
+    $audit_check( 'Legacy CSS and its editor are absent from admin output',
+        false === strpos( $settings_html, $retired_css ) &&
+        false === strpos( $settings_html, 'chronoarchive-custom-css' ) &&
+        $audit_safe_dom( $settings_html ) );
+    do_action( 'wp_enqueue_scripts' );
+    $audit_check( 'An old CSS approval never registers the retired frontend style',
+        ! wp_style_is( 'chronoarchive-custom', 'registered' ) );
 } finally {
     wp_set_current_user( 1 );
     foreach ( $audit_fixture_ids as $id ) {

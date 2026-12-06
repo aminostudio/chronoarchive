@@ -10,9 +10,8 @@
 if ( ! defined( 'ABSPATH' ) ) {
     exit( 1 );
 }
-global $wpdb;
-// WP loads plugin sources inside its loader scope; their variables are not global.
-$plugin_under_test = new WP_Plugin_ChronoArchive();
+global $wpdb, $chronoarchive_plugin;
+$plugin_under_test = $chronoarchive_plugin;
 
 $passed = 0;
 $failed = 0;
@@ -74,7 +73,7 @@ if ( $strict_enabled ) {
     wp_cache_flush();
     foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade' ) as $bucket_type ) {
         $wpdb->last_error = '';
-        $strict_html = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+        $strict_html = ChronoArchive_Plugin::wp_get_archives_advanced( array(
             'type' => $bucket_type, 'order' => 'ASC', 'limit' => 4, 'echo' => 0,
         ) );
         $assert( 'Strict SQL ' . $bucket_type . ': no database error', '' === $wpdb->last_error );
@@ -82,7 +81,7 @@ if ( $strict_enabled ) {
             is_string( $strict_html ) && false !== strpos( $strict_html, '<a ' ) );
     }
     // Grouped lists also need deterministic ordering and LIMIT semantics.
-    $strict_year_desc = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+    $strict_year_desc = ChronoArchive_Plugin::wp_get_archives_advanced( array(
         'type' => 'yearly', 'order' => 'DESC', 'limit' => 2, 'echo' => 0,
     ) );
     $assert( 'Strict SQL descending year order and limit',
@@ -95,10 +94,37 @@ $restored_sql_mode = $wpdb->query( $wpdb->prepare( 'SET SESSION sql_mode = %s', 
 $assert( 'Original database session SQL mode restored', false !== $restored_sql_mode &&
     $previous_sql_mode === (string) $wpdb->get_var( 'SELECT @@SESSION.sql_mode' ) );
 
-foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
-    $assert( 'Alias registered ' . $alias, shortcode_exists( $alias ) );
+$assert( 'Branded shortcode is registered', shortcode_exists( 'chronoarchive' ) );
+foreach ( array( 'archives', 'arcpromat' ) as $legacy_tag ) {
+    $stored_shortcode = '[' . $legacy_tag . ' type="yearly"]';
+    $assert( 'Historical tag is left available to other plugins: ' . $legacy_tag,
+        ! shortcode_exists( $legacy_tag ) && $stored_shortcode === do_shortcode( $stored_shortcode ) );
+    add_shortcode( $legacy_tag, static function () { return 'Third-party archive'; } );
+    $plugin_under_test->register_shortcode();
+    $assert( 'Third-party shortcode remains in control: ' . $legacy_tag,
+        'Third-party archive' === do_shortcode( $stored_shortcode ) );
+    remove_shortcode( $legacy_tag );
 }
+$branded_handler = $GLOBALS['shortcode_tags']['chronoarchive'];
+add_shortcode( 'chronoarchive', static function () { return 'Existing handler'; } );
+$plugin_under_test->register_shortcode();
+$assert( 'Registration respects an already registered branded handler',
+    'Existing handler' === do_shortcode( '[chronoarchive]' ) );
+add_shortcode( 'chronoarchive', $branded_handler );
+$old_attributes_called = false;
+$other_archive_attributes = static function ( $values ) use ( &$old_attributes_called ) {
+    $old_attributes_called = true;
+    return $values;
+};
+add_filter( 'shortcode_atts_archives', $other_archive_attributes );
 $year_html = do_shortcode( '[chronoarchive type="yearly" order="ASC" show_post_count="1"]' );
+$assert( 'Branded shortcode leaves the old archives attribute hook to its owner',
+    ! $old_attributes_called );
+remove_filter( 'shortcode_atts_archives', $other_archive_attributes );
+$third_party_vars = array( 'decade', 'chrono_week' );
+$assert( 'Archive query variables add only prefixed names and preserve third-party entries',
+    array_merge( $third_party_vars, array( 'chronoarchive_decade', 'chronoarchive_week' ) ) ===
+    $plugin_under_test->archive_query_vars( $third_party_vars ) );
 $assert( 'Year archive contains 1997', false !== strpos( $year_html, '>1997</a>' ) );
 $assert( 'Year archive contains 2026', false !== strpos( $year_html, '>2026</a>' ) );
 $assert( 'Year list has at least 30 entries', substr_count( $year_html, '<li>' ) >= 30 );
@@ -114,15 +140,15 @@ foreach ( array( 'monthly', 'weekly', 'daily', 'alpha', 'postbypost' ) as $type 
     $assert( 'Limit 5 respected for ' . $type, substr_count( $html, '<li>' ) <= 5 );
 }
 $weekly = do_shortcode( '[chronoarchive type="weekly" limit="60"]' );
-$assert( 'Cross-year week correctly linked', false !== strpos( $weekly, 'chrono_week=2019-12-30' ) );
+$assert( 'Cross-year week correctly linked', false !== strpos( $weekly, 'chronoarchive_week=2019-12-30' ) );
 
-$unsafe = do_shortcode( '[archives type="yearly" limit="2" tag="script" before="<span onclick=0>Prefix</span>"]' );
+$unsafe = do_shortcode( '[chronoarchive type="yearly" limit="2" tag="script" before="<span onclick=0>Prefix</span>"]' );
 $assert( 'Invalid container falls back to UL', 0 === strpos( trim( $unsafe ), '<ul>' ) );
 $assert( 'Shortcode event handler removed', false === stripos( $unsafe, 'onclick=' ) );
 
 // Verify that the shortcode parser cannot attach a quoted attribute
-// to an allowlisted container on any supported shortcode alias.
-foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
+// to an allowlisted container on the ChronoArchive shortcode.
+foreach ( array( 'chronoarchive' ) as $alias ) {
     $quoted_shortcode = '[' . $alias . ' tag=\'ul data-ca-probe="marker"\' limit=\'2\']';
     $quoted_html = do_shortcode( $quoted_shortcode );
     $assert( 'Shortcode rejects quoted container attributes (' . $alias . ')',
@@ -133,7 +159,7 @@ foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
 }
 
 // Also cover unquoted values in rejected container names.
-foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
+foreach ( array( 'chronoarchive' ) as $alias ) {
     $variant = '[' . $alias . ' tag=\'ul data-ca-probe=marker\' limit=\'2\']';
     $html_variant = do_shortcode( $variant );
     $assert( 'Shortcode rejects unquoted container attributes (' . $alias . ')',
@@ -142,10 +168,10 @@ foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $alias ) {
         false !== strpos( $html_variant, '<a ' ) );
 }
 
-// All shortcode aliases must reject a malformed numeric LIMIT *before*
+// The shortcode must reject a malformed numeric LIMIT *before*
 // absint() can accept a numeric prefix. Test the default markup path as
 // well as the dropdown path, and confirm no grouped SQL is executed.
-foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $limit_alias ) {
+foreach ( array( 'chronoarchive' ) as $limit_alias ) {
     foreach ( array( 'yearly', 'monthly', 'weekly', 'daily', 'decade', 'alpha', 'postbypost' ) as $limit_mode ) {
         foreach ( array( '1 extra-token', '2e2', '-3', '3.4' ) as $bad_limit ) {
             $queries_before_invalid = $wpdb->num_queries;
@@ -169,7 +195,7 @@ foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $limit_alias ) {
         2 === substr_count( $valid_shortcode, '<li>' ) );
 }
 
-// The named shortcode_atts_archives hook may return malformed values.
+// The named shortcode_atts_chronoarchive hook may return malformed values.
 // This is a typed-input resilience test using real WordPress functions.
 $malformed_shortcode_filter = static function ( $attributes ) {
     $attributes['type'] = array( 'yearly' );
@@ -181,7 +207,7 @@ $malformed_shortcode_filter = static function ( $attributes ) {
     $attributes['limit'] = array( 2 );
     return $attributes;
 };
-add_filter( 'shortcode_atts_archives', $malformed_shortcode_filter, 10, 1 );
+add_filter( 'shortcode_atts_chronoarchive', $malformed_shortcode_filter, 10, 1 );
 $filtered_error = '';
 try {
     $filtered_shortcode = do_shortcode( '[chronoarchive type="yearly" limit="2"]' );
@@ -189,7 +215,7 @@ try {
     $filtered_error = $exception->getMessage();
     $filtered_shortcode = '';
 }
-remove_filter( 'shortcode_atts_archives', $malformed_shortcode_filter, 10 );
+remove_filter( 'shortcode_atts_chronoarchive', $malformed_shortcode_filter, 10 );
 $assert( 'Malformed shortcode filter values do not throw', '' === $filtered_error );
 $assert( 'Malformed filtered tag renders allowed container', 0 === strpos( trim( $filtered_shortcode ), '<ul>' ) );
 $assert( 'Filtered unsafe HTML cannot execute',
@@ -199,9 +225,9 @@ $assert( 'Filtered unsafe HTML cannot execute',
 $assert( 'Malformed filtered shortcode retains archive links', false !== strpos( $filtered_shortcode, '<a ' ) );
 
 $object_shortcode_filter = static function () { return new stdClass(); };
-add_filter( 'shortcode_atts_archives', $object_shortcode_filter, 10, 1 );
-$filtered_default = do_shortcode( '[archives type="yearly" limit="2"]' );
-remove_filter( 'shortcode_atts_archives', $object_shortcode_filter, 10 );
+add_filter( 'shortcode_atts_chronoarchive', $object_shortcode_filter, 10, 1 );
+$filtered_default = do_shortcode( '[chronoarchive type="yearly" limit="2"]' );
+remove_filter( 'shortcode_atts_chronoarchive', $object_shortcode_filter, 10 );
 $assert( 'Non-array attribute filter returns safe default archive',
     0 === strpos( trim( $filtered_default ), '<ul>' ) && false !== strpos( $filtered_default, '<a ' ) );
 
@@ -209,13 +235,13 @@ $select = do_shortcode( '[chronoarchive type="yearly" format="option" limit="2" 
 $assert( 'Selector has accessible label', false !== strpos( $select, '<label' ) );
 $assert( 'No inline onchange', false === stripos( $select, 'onchange=' ) );
 ob_start();
-WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'yearly', 'limit' => 2, 'format' => 'option', 'echo' => 1,
 ) );
 $rendered_options = ob_get_clean();
 $assert( 'Direct API escapes HTML option format', substr_count( $rendered_options, '<option' ) === 2 );
 ob_start();
-WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'yearly', 'limit' => 2, 'format' => 'link', 'echo' => 1,
 ) );
 $rendered_links = ob_get_clean();
@@ -228,7 +254,7 @@ $malformed_archives_link = static function ( $link ) {
 add_filter( 'get_archives_link', $malformed_archives_link, 10, 1 );
 $filtered_markup = do_shortcode( '[chronoarchive type="yearly" limit="1"]' );
 $filtered_options = do_shortcode( '[chronoarchive type="yearly" format="option" limit="1"]' );
-$filtered_links = WP_Plugin_ChronoArchive::wp_get_archives_advanced(
+$filtered_links = ChronoArchive_Plugin::wp_get_archives_advanced(
     array( 'type' => 'yearly', 'format' => 'link', 'limit' => 1, 'echo' => 0 )
 );
 remove_filter( 'get_archives_link', $malformed_archives_link, 10 );
@@ -250,11 +276,11 @@ $assert( 'Returned LINK archive output strips filtered HTML tags',
 // truthy/falsy check queried MariaDB again on every empty result.
 register_post_type( 'ca_empty_cache', array( 'public' => true, 'has_archive' => false ) );
 $cache_initial = $wpdb->num_queries;
-$empty_first = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+$empty_first = ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'yearly', 'post_type' => 'ca_empty_cache', 'echo' => 0,
 ) );
 $cache_after_first = $wpdb->num_queries;
-$empty_second = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+$empty_second = ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'yearly', 'post_type' => 'ca_empty_cache', 'echo' => 0,
 ) );
 $cache_after_second = $wpdb->num_queries;
@@ -272,7 +298,7 @@ wp_cache_flush();
 $legacy_unsafe_where = static function () { return 'WHERE ('; };
 add_filter( 'getarchives_where', $legacy_unsafe_where, 10, 1 );
 $blocked_queries_before = $wpdb->num_queries;
-$blocked_output = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+$blocked_output = ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'yearly', 'post_type' => 'post', 'echo' => 0,
 ) );
 $assert( 'Changed legacy SQL WHERE fails closed without a native query',
@@ -282,10 +308,10 @@ remove_filter( 'getarchives_where', $legacy_unsafe_where, 10 );
 // Publishing and deleting posts must invalidate an already warmed archive.
 // WordPress clean_post_cache() updates the posts last_changed token.
 wp_cache_flush();
-$archive_pre_insert = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+$archive_pre_insert = ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'yearly', 'echo' => 0, 'order' => 'ASC',
 ) );
-$archive_pre_repeat = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+$archive_pre_repeat = ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'yearly', 'echo' => 0, 'order' => 'ASC',
 ) );
 $assert( 'Cache returns identical warm archive before post changes',
@@ -301,7 +327,7 @@ $cache_test_created = ! is_wp_error( $cache_test_id ) && (int) $cache_test_id > 
 $assert( 'Archive invalidation fixture created', $cache_test_created );
 if ( $cache_test_created ) {
     $after_insert_token = wp_cache_get_last_changed( 'posts' );
-    $archive_post_insert = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+    $archive_post_insert = ChronoArchive_Plugin::wp_get_archives_advanced( array(
         'type' => 'yearly', 'echo' => 0, 'order' => 'ASC',
     ) );
     $assert( 'Publishing an article invalidates posts cache generation',
@@ -310,7 +336,7 @@ if ( $cache_test_created ) {
         false === strpos( $archive_pre_insert, '1981' ) &&
         false !== strpos( $archive_post_insert, '1981' ) );
     wp_delete_post( (int) $cache_test_id, true );
-    $archive_after_delete = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+    $archive_after_delete = ChronoArchive_Plugin::wp_get_archives_advanced( array(
         'type' => 'yearly', 'echo' => 0, 'order' => 'ASC',
     ) );
     $assert( 'Deleted article disappears from refreshed archive',
@@ -319,36 +345,22 @@ if ( $cache_test_created ) {
 }
 
 
-// Historic getarchives_where and getarchives_join fragments are never
-// passed to MariaDB. Exact no-op callbacks remain compatible, while any
-// altered or malformed fragment fails closed instead of losing restrictions.
-$original_sql_where = '';
-$noop_where = static function ( $where ) use ( &$original_sql_where ) {
-    $original_sql_where = $where;
-    return $where;
+// Every archive mode preserves the legacy restriction boundary without
+// executing the old filters, even when the registered callback is a no-op.
+$legacy_callback_calls = 0;
+$noop_where = static function ( $fragment ) use ( &$legacy_callback_calls ) {
+    ++$legacy_callback_calls;
+    return $fragment;
 };
-add_filter( 'getarchives_where', $noop_where, 10, 1 );
-$noop_archives = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
-    'type' => 'yearly', 'echo' => 0, 'limit' => 2,
-) );
-remove_filter( 'getarchives_where', $noop_where, 10 );
-$assert( 'Legacy no-op WHERE callback remains compatible',
-    false !== strpos( $noop_archives, '<li>' ) &&
-    false !== strpos( $original_sql_where, "post_type = 'post'" ) );
 foreach ( array( 'getarchives_where', 'getarchives_join' ) as $legacy_hook ) {
-    foreach ( array( array( 'unsafe' ), false, " WHERE 1=1\0", ' WHERE 1=1' ) as $legacy_value ) {
-        $callback = static function () use ( $legacy_value ) { return $legacy_value; };
-        add_filter( $legacy_hook, $callback, 10, 1 );
-        foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade', 'alpha', 'postbypost' ) as $mode ) {
-            $before_queries = $wpdb->num_queries;
-            $value = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
-                'type' => $mode, 'echo' => 0,
-            ) );
-            $assert( 'Changed legacy SQL hook fails closed (' . $legacy_hook . '/' . $mode . ')',
-                '' === $value && $wpdb->num_queries === $before_queries );
-        }
-        remove_filter( $legacy_hook, $callback, 10 );
+    add_filter( $legacy_hook, $noop_where, 10, 1 );
+    foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade', 'alpha', 'postbypost' ) as $mode ) {
+        $before_queries = $wpdb->num_queries;
+        $value = ChronoArchive_Plugin::wp_get_archives_advanced( array( 'type' => $mode, 'echo' => 0 ) );
+        $assert( 'Registered legacy filter blocks archives without invoking the hook (' . $legacy_hook . '/' . $mode . ')',
+            '' === $value && 0 === $legacy_callback_calls && $wpdb->num_queries === $before_queries );
     }
+    remove_filter( $legacy_hook, $noop_where, 10 );
 }
 
 // The supported extension contract is now WordPress's native posts_join and
@@ -378,7 +390,7 @@ if ( ! is_wp_error( $join_post ) ) {
     add_filter( 'posts_where', $native_where, 10, 2 );
     foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade', 'alpha', 'postbypost' ) as $mode ) {
         wp_cache_flush();
-        $joined_markup = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+        $joined_markup = ChronoArchive_Plugin::wp_get_archives_advanced( array(
             'type' => $mode, 'show_post_count' => true, 'echo' => 0,
         ) );
         $assert( 'Native SQL filters retain unique post counts (' . $mode . ')',
@@ -398,25 +410,25 @@ $restore_comment_filter = remove_filter( 'the_posts', '_close_comments_for_old_p
 $archive_query_filters = array();
 foreach ( $GLOBALS['wp_filter']['pre_get_posts']->callbacks[10] ?? array() as $hook ) {
     $callback = $hook['function'];
-    if ( is_array( $callback ) && $callback[0] instanceof WP_Plugin_ChronoArchive &&
-        'ChronoArchive_decade_filter' === $callback[1] ) {
+    if ( is_array( $callback ) && $callback[0] instanceof ChronoArchive_Plugin &&
+        'filter_archive_range' === $callback[1] ) {
         remove_action( 'pre_get_posts', $callback );
         $archive_query_filters[] = $callback;
     }
 }
 wp_cache_flush();
-$aggregate_cache_key = 'ca_grouped:' . md5( serialize( array(
-    WP_Plugin_ChronoArchive::VERSION, 'yearly', 'post', 'DESC', 0, 1,
+$aggregate_cache_key = 'chronoarchive_grouped:' . md5( serialize( array(
+    ChronoArchive_Plugin::VERSION, 'yearly', 'post', 'DESC', 0, 1,
     wp_cache_get_last_changed( 'posts' ), get_current_user_id(),
 ) ) );
 $aggregate_args = array( 'type' => 'yearly', 'echo' => 0, 'show_post_count' => true );
-$initial_archive = WP_Plugin_ChronoArchive::wp_get_archives_advanced( $aggregate_args );
-$aggregate_rows = wp_cache_get( $aggregate_cache_key, 'posts' );
+$initial_archive = ChronoArchive_Plugin::wp_get_archives_advanced( $aggregate_args );
+$aggregate_rows = wp_cache_get( $aggregate_cache_key, 'chronoarchive_archives' );
 $assert( 'Unrestricted native query populated the aggregate cache',
     is_array( $aggregate_rows ) && ! empty( $aggregate_rows ) );
 $before_cache_hit = $wpdb->num_queries;
 $assert( 'Aggregate cache returns identical markup without database queries',
-    $initial_archive === WP_Plugin_ChronoArchive::wp_get_archives_advanced( $aggregate_args ) &&
+    $initial_archive === ChronoArchive_Plugin::wp_get_archives_advanced( $aggregate_args ) &&
     $before_cache_hit === $wpdb->num_queries );
 
 // Toggle request-local policy without changing user ID or posts last_changed:
@@ -443,20 +455,20 @@ foreach ( array( 'parse_query', 'pre_get_posts', 'posts_search', 'posts_where_pa
     foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade' ) as $policy_mode ) {
         wp_cache_flush();
         $policy_args = array( 'type' => $policy_mode, 'echo' => 0, 'show_post_count' => true );
-        $unrestricted_archive = WP_Plugin_ChronoArchive::wp_get_archives_advanced( $policy_args );
+        $unrestricted_archive = ChronoArchive_Plugin::wp_get_archives_advanced( $policy_args );
         $assert( 'Unrestricted archive primes cache (' . $policy_hook . '/' . $policy_mode . ')',
             is_string( $unrestricted_archive ) && false !== strpos( $unrestricted_archive, '<li>' ) );
         // Priority zero also needs strict has_filter() detection.
         add_filter( $policy_hook, $archive_policy, 0, 2 );
-        $open_archive = WP_Plugin_ChronoArchive::wp_get_archives_advanced( $policy_args );
+        $open_archive = ChronoArchive_Plugin::wp_get_archives_advanced( $policy_args );
         $restrict_archive = true;
-        $restricted_archive = WP_Plugin_ChronoArchive::wp_get_archives_advanced( $policy_args );
+        $restricted_archive = ChronoArchive_Plugin::wp_get_archives_advanced( $policy_args );
         $assert( 'Warm archive respects native restriction (' . $policy_hook . '/' . $policy_mode . ')',
             '' === $restricted_archive && '' === $wpdb->last_error );
         $restrict_archive = false;
         $assert( 'Request-local policy can reopen archive (' . $policy_hook . '/' . $policy_mode . ')',
             $open_archive === $unrestricted_archive &&
-            WP_Plugin_ChronoArchive::wp_get_archives_advanced( $policy_args ) === $unrestricted_archive );
+            ChronoArchive_Plugin::wp_get_archives_advanced( $policy_args ) === $unrestricted_archive );
         remove_filter( $policy_hook, $archive_policy, 0 );
     }
 }
@@ -468,8 +480,7 @@ foreach ( $archive_query_filters as $callback ) {
     add_action( 'pre_get_posts', $callback );
 }
 
-// All individual listing modes are native WP_Query, even when a no-op
-// historical archive SQL callback has been registered.
+// Individual archive listings use native WP_Query when allowed.
 $native_observed = 0;
 $native_spy = static function ( $query ) use ( &$native_observed ) {
     if ( 'post' === $query->get( 'post_type' ) && ! $query->is_main_query() ) {
@@ -486,14 +497,9 @@ foreach ( array( 'alpha', 'postbypost' ) as $listing_mode ) {
             );
             wp_cache_flush();
             $native_before = $native_observed;
-            $baseline = WP_Plugin_ChronoArchive::wp_get_archives_advanced( $args );
+            $baseline = ChronoArchive_Plugin::wp_get_archives_advanced( $args );
             $assert( 'All listing paths use WP_Query (' . $listing_mode . '/' . $direction . '/' . $listing_limit . ')',
                 $native_observed > $native_before && false !== strpos( $baseline, '<li>' ) );
-            add_filter( 'getarchives_where', $noop_where, 10, 1 );
-            $with_noop = WP_Plugin_ChronoArchive::wp_get_archives_advanced( $args );
-            remove_filter( 'getarchives_where', $noop_where, 10 );
-            $assert( 'Legacy no-op filters do not affect native listing output',
-                $baseline === $with_noop );
         }
     }
 }
@@ -509,10 +515,10 @@ $native_where_spy = static function ( $where, $query ) use ( &$posts_where_calle
     return $where;
 };
 add_filter( 'posts_where', $native_where_spy, 10, 2 );
-WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'yearly', 'post_type' => 'post', 'echo' => 0, 'limit' => 5,
 ) );
-WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'alpha', 'post_type' => 'post', 'echo' => 0, 'limit' => 5,
 ) );
 remove_filter( 'posts_where', $native_where_spy, 10 );
@@ -520,7 +526,7 @@ $assert( 'Native grouped and listing WP_Query retain posts_where filters',
     $posts_where_called >= 2 );
 
 foreach ( array( 'alpha', 'postbypost' ) as $listing_mode ) {
-    $invalid_numeric = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+    $invalid_numeric = ChronoArchive_Plugin::wp_get_archives_advanced( array(
         'type' => $listing_mode, 'limit' => 'not-a-number', 'echo' => 0,
     ) );
     $assert( 'Malformed nonnumeric native listing limit fails closed (' . $listing_mode . ')',
@@ -549,14 +555,14 @@ foreach ( array( 'alpha', 'postbypost' ) as $listing_mode ) {
         'alpha_order' => 'ASC', 'post_order' => 'DESC',
     );
     wp_cache_flush();
-    $native_result = WP_Plugin_ChronoArchive::wp_get_archives_advanced( $listing_args );
+    $native_result = ChronoArchive_Plugin::wp_get_archives_advanced( $listing_args );
     add_filter( 'getarchives_where', $noop_where, 10, 1 );
-    $legacy_result = WP_Plugin_ChronoArchive::wp_get_archives_advanced( $listing_args );
+    $legacy_result = ChronoArchive_Plugin::wp_get_archives_advanced( $listing_args );
     remove_filter( 'getarchives_where', $noop_where, 10 );
     $assert( 'Public CPT native listing retains unique links (' . $listing_mode . ')',
         is_string( $native_result ) && 2 === substr_count( $native_result, '<li>' ) );
-    $assert( 'Public CPT native listing matches legacy output (' . $listing_mode . ')',
-        $native_result === $legacy_result );
+    $assert( 'Public CPT listing respects the legacy SQL filter guard (' . $listing_mode . ')',
+        '' === $legacy_result );
 }
 unregister_post_type( 'ca_native_list' );
 
@@ -577,7 +583,7 @@ foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade', 'alpha', 'pos
     wp_cache_flush();
     $native_sql_seen = array();
     $wpdb->last_error = '';
-    $native_output = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+    $native_output = ChronoArchive_Plugin::wp_get_archives_advanced( array(
         'type' => $native_mode, 'post_type' => 'post', 'echo' => 0, 'limit' => 3,
     ) );
     $assert( 'Native WP_Query emits valid public archive (' . $native_mode . ')',
@@ -591,7 +597,7 @@ foreach ( array( 'yearly', 'monthly', 'daily', 'weekly', 'decade', 'alpha', 'pos
 }
 foreach ( array( "post' invalid-suffix --", array( 'post' ) ) as $unsafe_type ) {
     $native_sql_seen = array();
-    $unsafe_result = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+    $unsafe_result = ChronoArchive_Plugin::wp_get_archives_advanced( array(
         'type' => 'yearly', 'post_type' => $unsafe_type, 'echo' => 0,
     ) );
     $assert( 'Invalid post type cannot reach native WP_Query',
@@ -602,7 +608,7 @@ foreach ( array( '1 extra-token', '2e2', '-3', '3foo', '3.2', '0 invalid-suffix'
         wp_cache_flush();
         $native_sql_seen = array();
         $wpdb->last_error = '';
-        $bad_result = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+        $bad_result = ChronoArchive_Plugin::wp_get_archives_advanced( array(
             'type' => $limit_mode, 'limit' => $bad_limit,
             'order' => 'DESC; DELETE FROM wp_posts', 'echo' => 0,
         ) );
@@ -613,14 +619,14 @@ foreach ( array( '1 extra-token', '2e2', '-3', '3foo', '3.2', '0 invalid-suffix'
 foreach ( array( '0', '000', '' ) as $zero_limit ) {
     wp_cache_flush();
     $native_sql_seen = array();
-    $zero_html = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+    $zero_html = ChronoArchive_Plugin::wp_get_archives_advanced( array(
         'type' => 'yearly', 'limit' => $zero_limit, 'echo' => 0,
     ) );
     $assert( 'Native grouped zero/omitted limit remains unlimited (' . $zero_limit . ')',
         is_string( $zero_html ) && substr_count( $zero_html, '<li>' ) > 3 &&
         count( $native_sql_seen ) >= 1 );
 }
-$two_html = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+$two_html = ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'yearly', 'limit' => ' 2 ', 'echo' => 0,
 ) );
 $assert( 'Native grouped decimal limit still caps buckets',
@@ -633,8 +639,8 @@ $assert( 'Unknown post type returns empty entries', false === strpos(
 $main_backup = $GLOBALS['wp_the_query'];
 $query = new WP_Query();
 $GLOBALS['wp_the_query'] = $query;
-$query->parse_query( array( 'year' => 2019, 'chrono_week' => '2019-12-30' ) );
-$plugin_under_test->ChronoArchive_decade_filter( $query );
+$query->parse_query( array( 'year' => 2019, 'chronoarchive_week' => '2019-12-30' ) );
+$plugin_under_test->filter_archive_range( $query );
 $dates = $query->get( 'date_query' );
 $assert( 'Week rewrites main archive query', is_array( $dates ) &&
     '2019-12-30' === ( $dates[0]['after'] ?? '' ) &&
@@ -648,8 +654,8 @@ $GLOBALS['wp_the_query'] = $main_backup;
 
 $query = new WP_Query();
 $GLOBALS['wp_the_query'] = $query;
-$query->parse_query( array( 'year' => 2025, 'decade' => '2025' ) );
-$plugin_under_test->ChronoArchive_decade_filter( $query );
+$query->parse_query( array( 'year' => 2025, 'chronoarchive_decade' => '2025' ) );
+$plugin_under_test->filter_archive_range( $query );
 $assert( 'Invalid decade fails closed', array( 0 ) === $query->get( 'post__in' ) );
 $assert( 'Invalid decade has no results', 0 === count( $query->get_posts() ) );
 $GLOBALS['wp_the_query'] = $main_backup;
@@ -657,8 +663,8 @@ $GLOBALS['wp_the_query'] = $main_backup;
 foreach ( array( '2019-12-31', '2024-02-31', 'not-a-date' ) as $bad_week ) {
     $invalid_week_query = new WP_Query();
     $GLOBALS['wp_the_query'] = $invalid_week_query;
-    $invalid_week_query->parse_query( array( 'year' => 2024, 'chrono_week' => $bad_week ) );
-    $plugin_under_test->ChronoArchive_decade_filter( $invalid_week_query );
+    $invalid_week_query->parse_query( array( 'year' => 2024, 'chronoarchive_week' => $bad_week ) );
+    $plugin_under_test->filter_archive_range( $invalid_week_query );
     $assert( 'Invalid week input is rejected: ' . $bad_week,
         array( 0 ) === $invalid_week_query->get( 'post__in' ) );
 }
@@ -670,17 +676,17 @@ $GLOBALS['wp_the_query'] = $main_backup;
 update_option( 'start_of_week', 1 );
 $monday_weekly = do_shortcode( '[chronoarchive type="weekly" limit="60"]' );
 update_option( 'start_of_week', 7 );
-$invalid_start_week = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+$invalid_start_week = ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type' => 'weekly', 'echo' => 0,
 ) );
 $assert( 'Invalid start_of_week uses Monday for generated weekly links',
-    false !== strpos( $invalid_start_week, 'chrono_week=2019-12-30' ) );
+    false !== strpos( $invalid_start_week, 'chronoarchive_week=2019-12-30' ) );
 $assert( 'Invalid start_of_week uses Monday for the weekly labels',
     $monday_weekly === do_shortcode( '[chronoarchive type="weekly" limit="60"]' ) );
 $fallback_week_query = new WP_Query();
 $GLOBALS['wp_the_query'] = $fallback_week_query;
-$fallback_week_query->parse_query( array( 'year' => 2019, 'chrono_week' => '2019-12-30' ) );
-$plugin_under_test->ChronoArchive_decade_filter( $fallback_week_query );
+$fallback_week_query->parse_query( array( 'year' => 2019, 'chronoarchive_week' => '2019-12-30' ) );
+$plugin_under_test->filter_archive_range( $fallback_week_query );
 $fallback_dates = $fallback_week_query->get( 'date_query' );
 $assert( 'Invalid start_of_week preserves valid Monday weekly URLs',
     is_array( $fallback_dates ) &&
@@ -692,16 +698,16 @@ update_option( 'start_of_week', 1 );
 
 $homepage_query = new WP_Query();
 $GLOBALS['wp_the_query'] = $homepage_query;
-$homepage_query->parse_query( array( 'chrono_week' => '2024-01-01' ) );
-$plugin_under_test->ChronoArchive_decade_filter( $homepage_query );
+$homepage_query->parse_query( array( 'chronoarchive_week' => '2024-01-01' ) );
+$plugin_under_test->filter_archive_range( $homepage_query );
 $assert( 'Week selector cannot rewrite non-archive query',
     empty( $homepage_query->get( 'date_query' ) ) );
 $GLOBALS['wp_the_query'] = $main_backup;
 
 $decade_query = new WP_Query();
 $GLOBALS['wp_the_query'] = $decade_query;
-$decade_query->parse_query( array( 'year' => 2010, 'decade' => '2010' ) );
-$plugin_under_test->ChronoArchive_decade_filter( $decade_query );
+$decade_query->parse_query( array( 'year' => 2010, 'chronoarchive_decade' => '2010' ) );
+$plugin_under_test->filter_archive_range( $decade_query );
 // Verify the entire decade, not just WordPress's default 10-post page.
 $decade_query->set( 'posts_per_page', -1 );
 $decade_posts = $decade_query->get_posts();
@@ -717,8 +723,8 @@ $GLOBALS['wp_the_query'] = $main_backup;
 // the previous year-only test missed the January boundary regression.
 $plain_week = new WP_Query();
 $GLOBALS['wp_the_query'] = $plain_week;
-$plain_week->parse_query( array( 'm' => '2019', 'chrono_week' => '2019-12-30' ) );
-$plugin_under_test->ChronoArchive_decade_filter( $plain_week );
+$plain_week->parse_query( array( 'm' => '2019', 'chronoarchive_week' => '2019-12-30' ) );
+$plugin_under_test->filter_archive_range( $plain_week );
 $plain_week->set( 'posts_per_page', -1 );
 $plain_week_ids = wp_list_pluck( $plain_week->get_posts(), 'ID' );
 $assert( 'Plain-permalink weekly query clears inherited m=YYYY restriction',
@@ -729,8 +735,8 @@ $GLOBALS['wp_the_query'] = $main_backup;
 
 $plain_decade = new WP_Query();
 $GLOBALS['wp_the_query'] = $plain_decade;
-$plain_decade->parse_query( array( 'm' => '2010', 'decade' => '2010' ) );
-$plugin_under_test->ChronoArchive_decade_filter( $plain_decade );
+$plain_decade->parse_query( array( 'm' => '2010', 'chronoarchive_decade' => '2010' ) );
+$plugin_under_test->filter_archive_range( $plain_decade );
 $plain_decade->set( 'posts_per_page', -1 );
 $plain_decade_years = array_map(
     static function( $post ) { return (int) substr( $post->post_date, 0, 4 ); },
@@ -746,8 +752,8 @@ $GLOBALS['wp_the_query'] = $main_backup;
 // A site can set its date policy before ChronoArchive handles the main
 // archive route. In either mode, the result must satisfy both date ranges.
 foreach ( array(
-    'week' => array( 'year' => 2019, 'chrono_week' => '2019-12-30' ),
-    'decade' => array( 'year' => 2020, 'decade' => '2020' ),
+    'week' => array( 'year' => 2019, 'chronoarchive_week' => '2019-12-30' ),
+    'decade' => array( 'year' => 2020, 'chronoarchive_decade' => '2020' ),
 ) as $protected_mode => $protected_args ) {
     $protected_query = new WP_Query();
     $GLOBALS['wp_the_query'] = $protected_query;
@@ -765,16 +771,6 @@ foreach ( array(
         1 === count( array_unique( wp_list_pluck( $protected_query->posts, 'post_date' ) ) ) );
 }
 $GLOBALS['wp_the_query'] = $main_backup;
-
-$assert( 'CSS invalid object rejected', '' === WP_Plugin_ChronoArchive::safe_custom_css( array( 'bad' ) ) );
-$assert( 'Legacy CSS cannot end style tag', false === strpos(
-    WP_Plugin_ChronoArchive::safe_custom_css( '.x{} </style><script></script>' ), '<' ) );
-$plugin_under_test->options['custom_css'] = '.ci{color:purple} </style><script></script>';
-$plugin_under_test->plugin_enqueue_styles();
-$inline_css = wp_styles()->get_data( 'chronoarchive-custom', 'after' );
-$assert( 'Custom CSS enqueued through WP Styles', is_array( $inline_css ) && count( $inline_css ) > 0 );
-$assert( 'Enqueued CSS cannot contain raw HTML tag', is_array( $inline_css ) &&
-    false === strpos( implode( "\n", $inline_css ), '<' ) );
 
 // WordPress 4.9+ already implements shortcode handling for both visual
 // and legacy Text widgets via widget_text_content. Registering the old
@@ -845,6 +841,37 @@ ob_start();
 $widget->widget( array( 'before_widget' => '<aside>', 'after_widget' => '</aside>' ),
     array( 'type' => 'yearly', 'limit' => 2 ) );
 $widget_output = ob_get_clean();
+$obsolete_filter_called = false;
+$obsolete_widget_filter = static function ( $value ) use ( &$obsolete_filter_called ) {
+    $obsolete_filter_called = true;
+    return $value;
+};
+$new_widget_filter = static function () { return 'Scoped widget label'; };
+$old_widget_hooks = array(
+    'widget_format', 'widget_type', 'widget_before', 'widget_after', 'widget_limit',
+    'widget_order', 'widget_alpha_order', 'widget_post_order', 'widget_slelect_text',
+    'widget_post_type', 'widget_archive_dropdown_args', 'widget_archive_args',
+);
+foreach ( $old_widget_hooks as $hook ) {
+    add_filter( $hook, $obsolete_widget_filter );
+}
+add_filter( 'chronoarchive_widget_select_text', $new_widget_filter );
+ob_start();
+$widget_choices = array(
+    'type' => 'yearly', 'format' => 'option', 'select_text' => 'Original label',
+    'before' => 'Before ', 'after' => ' After', 'limit' => '2', 'order' => 'DESC',
+    'alpha_order' => 'ASC', 'post_order' => 'DESC', 'post_type' => 'post',
+);
+$widget->widget( array(), $widget_choices );
+$widget_choices['format'] = 'html';
+$widget->widget( array(), $widget_choices );
+$scoped_widget = ob_get_clean();
+$assert( 'Widget uses its prefixed hooks and leaves old global hooks untouched',
+    ! $obsolete_filter_called && false !== strpos( $scoped_widget, 'Scoped widget label' ) );
+remove_filter( 'chronoarchive_widget_select_text', $new_widget_filter );
+foreach ( $old_widget_hooks as $hook ) {
+    remove_filter( $hook, $obsolete_widget_filter );
+}
 $assert( 'Classic widget renders archive links', false !== strpos( $widget_output, '<a ' ) );
 $assert( 'Trusted widget theme wrappers are preserved', false !== strpos( $widget_output, '<aside>' ) &&
     false !== strpos( $widget_output, '</aside>' ) );
@@ -852,8 +879,8 @@ $assert( 'Trusted widget theme wrappers are preserved', false !== strpos( $widge
 // A classic WP_Widget is NOT the main plugin instance: $this->version
 // would be an undefined property here on PHP 8.x. Deregister to prove
 // that the widget itself supplies the correct JS version on first use.
-wp_dequeue_script( 'chronoarchive-dropdown' );
-wp_deregister_script( 'chronoarchive-dropdown' );
+wp_dequeue_script( 'chronoarchive_dropdown' );
+wp_deregister_script( 'chronoarchive_dropdown' );
 $widget_version_warnings = array();
 $old_error_handler = set_error_handler(
     static function ( $severity, $message ) use ( &$widget_version_warnings ) {
@@ -868,10 +895,10 @@ $widget->widget( array( 'before_widget' => '<aside>', 'after_widget' => '</aside
     array( 'type' => 'yearly', 'format' => 'option', 'limit' => 3 ) );
 $widget_option_html = ob_get_clean();
 restore_error_handler();
-$dropdown_registration = wp_scripts()->registered['chronoarchive-dropdown'] ?? null;
+$dropdown_registration = wp_scripts()->registered['chronoarchive_dropdown'] ?? null;
 $assert( 'Classic widget dropdown registers plugin-versioned JavaScript',
     $dropdown_registration &&
-    WP_Plugin_ChronoArchive::VERSION === $dropdown_registration->ver );
+    ChronoArchive_Plugin::VERSION === $dropdown_registration->ver );
 $assert( 'Classic widget does not access an undefined version property',
     array() === $widget_version_warnings );
 $assert( 'Classic widget emits accessible archive select',
@@ -882,7 +909,7 @@ $assert( 'Classic widget emits accessible archive select',
 // with a matching accessible label, even with repeated content.
 $two_dropdowns = array(
     do_shortcode( '[chronoarchive type="yearly" format="option" limit="2"]' ),
-    do_shortcode( '[archives type="monthly" format="option" limit="2"]' ),
+    do_shortcode( '[chronoarchive type="monthly" format="option" limit="2"]' ),
     $widget_option_html,
 );
 $dropdown_ids = array();
@@ -902,74 +929,39 @@ $assert( 'Multiple widgets and shortcodes use unique select IDs',
 $assert( 'Each archive select has its own matching accessible label',
     $dropdowns_have_labels );
 
-// WordPress's edit_css meta capability maps to unfiltered_html and is
-// restricted for multisite site administrators. Exercise both capability
-// paths using a temporary mapping filter on disposable CI only.
-$css_test_user = get_current_user_id();
-wp_set_current_user( 1 );
-$assert( 'Test administrator has edit_css privilege on a single site',
-    current_user_can( 'edit_css' ) );
-$approved_by_admin = $plugin_under_test->sanitize_settings( array(
-    'custom_css' => '.approved{color:blue}</style><script></script>',
-    'use_cpt_archive' => '1',
-) );
-$assert( 'Authorized CSS settings receive explicit approval',
-    '1' === $approved_by_admin['custom_css_approved'] &&
-    false === strpos( $approved_by_admin['custom_css'], '<' ) );
-$css_with_escape = '.archive::before{content:"\\2192"}';
-$placeholder_with_backslash = 'Library \\ Archive';
+$placeholder_with_backslash = 'Library \ Archive';
 $escaped_defaults = $plugin_under_test->sanitize_settings( array(
-    'custom_css' => $css_with_escape,
     'default_select_text' => $placeholder_with_backslash,
 ) );
-$assert( 'Settings API sanitization preserves CSS escapes and literal backslashes',
-    $css_with_escape === $escaped_defaults['custom_css'] &&
+$assert( 'Settings API sanitization respects a literal backslash',
     $placeholder_with_backslash === $escaped_defaults['default_select_text'] );
 
-// Emulate the WP multisite subsite-admin permission boundary without
-// actually changing the user roles or network configuration.
-$deny_edit_css = static function ( $caps, $cap ) {
-    return 'edit_css' === $cap ? array( 'do_not_allow' ) : $caps;
-};
-update_option( 'WP_ChronoArchive_options', array(
-    'custom_css' => '.old{color:green}',
-    'use_cpt_archive' => '',
-) );
-add_filter( 'map_meta_cap', $deny_edit_css, 10, 2 );
-$assert( 'Site administrator may manage options without edit_css',
-    current_user_can( 'manage_options' ) && ! current_user_can( 'edit_css' ) );
-$blocked_css = $plugin_under_test->sanitize_settings( array(
-    'custom_css' => '.attacker{background:url(https://example.test/track)}',
-    'custom_css_approved' => '1',
-    'use_cpt_archive' => '1',
-) );
-$assert( 'Unprivileged CSS write and self-approval refused',
-    '.old{color:green}' === $blocked_css['custom_css'] &&
-    '' === $blocked_css['custom_css_approved'] &&
-    '1' === $blocked_css['use_cpt_archive'] );
-ob_start();
-$plugin_under_test->options_page();
-$read_only_css_admin = ob_get_clean();
-$assert( 'Restricted administrator sees disabled CSS editor',
-    false !== strpos( $read_only_css_admin, 'chronoarchive-custom-css' ) &&
-    false !== strpos( $read_only_css_admin, 'disabled=' ) );
+// Read both historical option keys, keep all values intact for rollback,
+// and include only current settings in the active runtime option.
+$historic_css = '.chronoarchive-retired-fixture { color: rebeccapurple; }';
+foreach ( array( 'ChronoArchiveoptions', 'WP_ChronoArchive_options' ) as $historic_key ) {
+    $historic_options = array(
+        'custom_css' => $historic_css,
+        'custom_css_approved' => '1',
+        'default_select_text' => 'Saved archive selector',
+    );
+    update_option( $historic_key, $historic_options );
+    $plugin_under_test->_set_options();
+    $assert( 'Legacy option retains the supported setting: ' . $historic_key,
+        'Saved archive selector' === $plugin_under_test->options['default_select_text'] );
+    $assert( 'Legacy CSS never enters active options: ' . $historic_key,
+        ! array_key_exists( 'custom_css', $plugin_under_test->options ) &&
+        ! array_key_exists( 'custom_css_approved', $plugin_under_test->options ) );
+    do_action( 'wp_enqueue_scripts' );
+    $assert( 'Previous CSS is not enqueued: ' . $historic_key,
+        ! wp_style_is( 'chronoarchive-custom', 'registered' ) );
+    $assert( 'Historical option remains available for manual recovery: ' . $historic_key,
+        $historic_options === get_option( $historic_key ) );
+    delete_option( $historic_key );
+}
 
-update_option( 'WP_ChronoArchive_options', $approved_by_admin );
-$unchanged_css = $plugin_under_test->sanitize_settings( array(
-    'custom_css' => '.overwrite{color:red}',
-    'use_cpt_archive' => '',
-) );
-$assert( 'Non-edit_css save preserves previously approved CSS',
-    $unchanged_css['custom_css'] === $approved_by_admin['custom_css'] &&
-    '1' === $unchanged_css['custom_css_approved'] );
-remove_filter( 'map_meta_cap', $deny_edit_css, 10 );
-delete_option( 'WP_ChronoArchive_options' );
-wp_set_current_user( $css_test_user );
-
-// Global settings must apply to omitted attributes on all three shortcode
-// aliases while each explicit shortcode attribute remains authoritative.
+// Defaults apply to omitted attributes. Explicit attributes take precedence.
 $validated_defaults = $plugin_under_test->sanitize_settings( array(
-    'custom_css' => '',
     'default_type' => 'monthly',
     'default_format' => 'option',
     'default_order' => 'ASC',
@@ -984,9 +976,9 @@ $assert( 'Admin default choices are validated and persisted',
     '3' === $validated_defaults['default_limit'] &&
     '1' === $validated_defaults['default_show_post_count'] &&
     'Browse months' === $validated_defaults['default_select_text'] );
-update_option( 'WP_ChronoArchive_options', $validated_defaults );
+update_option( 'chronoarchive_options', $validated_defaults );
 $plugin_under_test->_set_options();
-foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $shortcode_alias ) {
+foreach ( array( 'chronoarchive' ) as $shortcode_alias ) {
     $default_output = do_shortcode( '[' . $shortcode_alias . ']' );
     $assert( 'Global dropdown defaults apply to ' . $shortcode_alias,
         false !== strpos( $default_output, '<select' ) &&
@@ -1014,13 +1006,12 @@ $assert( 'Malicious shortcode defaults fail closed',
     '' === $bad_defaults['default_limit'] &&
     '' === $bad_defaults['default_show_post_count'] &&
     false === stripos( $bad_defaults['default_select_text'], '<svg' ) );
-delete_option( 'WP_ChronoArchive_options' );
+delete_option( 'chronoarchive_options' );
 $plugin_under_test->_set_options();
 
-// Render administrator settings with a malicious historic textarea value.
-// WordPress esc_textarea() must keep the payload inside the textarea.
+// The settings screen does not expose a stored CSS editor or stylesheet.
 update_option( 'WP_ChronoArchive_options', array(
-    'custom_css' => '</textarea><script>/* fixture */</script>',
+    'custom_css' => $historic_css,
     'use_cpt_archive' => '1',
 ) );
 $old_user = get_current_user_id();
@@ -1028,20 +1019,22 @@ wp_set_current_user( 1 );
 ob_start();
 $plugin_under_test->options_page();
 $admin_html = ob_get_clean();
-$assert( 'Admin settings screen renders', false !== strpos( $admin_html, 'chronoarchive-custom-css' ) );
+$assert( 'Settings screen points to native WordPress CSS',
+    false !== strpos( $admin_html, 'Additional CSS' ) &&
+    false === strpos( $admin_html, 'chronoarchive-custom-css' ) &&
+    false === strpos( $admin_html, $historic_css ) );
 $assert( 'Admin dashboard includes generator and shortcode examples',
     false !== strpos( $admin_html, 'chronoarchive-builder' ) &&
     false !== strpos( $admin_html, 'chronoarchive-generated' ) &&
     false !== strpos( $admin_html, '[chronoarchive type=&quot;monthly&quot; format=&quot;option&quot;]' ) &&
-    6 === substr_count( $admin_html, 'class="ca-preset"' ) );
-$assert( 'Global defaults form and CSS controls are accessible',
+    6 === substr_count( $admin_html, 'class="chronoarchive-preset"' ) );
+$assert( 'Global defaults form is intact',
     false !== strpos( $admin_html, '[default_type]' ) &&
     false !== strpos( $admin_html, '[default_format]' ) &&
     false !== strpos( $admin_html, '[default_order]' ) &&
     false !== strpos( $admin_html, '[default_limit]' ) &&
     false !== strpos( $admin_html, '[default_show_post_count]' ) &&
     false !== strpos( $admin_html, '[default_select_text]' ) &&
-    false !== strpos( $admin_html, '<details class="ca-advanced">' ) &&
     1 === substr_count( $admin_html, '<form ' ) );
 
 
@@ -1049,36 +1042,22 @@ $assert( 'Settings screen has no redundant fork or licensing footer',
     false === stripos( $admin_html, 'Fork of Annual Archive' ) &&
     false === stripos( $admin_html, 'distributed under the GPL' ) &&
     0 === preg_match( '/ChronoArchive [0-9]+\.[0-9]+\.[0-9]+-beta[0-9]+\./', $admin_html ) );
-$assert( 'Admin textarea closes only once', 1 === substr_count( $admin_html, '</textarea>' ) );
-$assert( 'Admin saved CSS cannot inject script', false === stripos( $admin_html, '<script>' ) );
 $assert( 'Admin settings form includes WordPress nonce', false !== strpos( $admin_html, '_wpnonce' ) );
 
-// A closed/vulnerable predecessor can still coexist with a new installation.
-// It owns the same historical shortcode names, so warn administrators
-// explicitly, without silently deactivating or modifying the old plugin.
-$original_plugin_activation = get_option( 'active_plugins', array() );
-$original_plugin_activation = is_array( $original_plugin_activation ) ? $original_plugin_activation : array();
-ob_start();
-$plugin_under_test->legacy_plugin_conflict_notice();
-$no_legacy_notice = ob_get_clean();
-$assert( 'No predecessor warning when Annual Archive is inactive', '' === $no_legacy_notice );
-
-update_option( 'active_plugins', array_merge( $original_plugin_activation, array( 'anual-archive/annual_archive.php' ) ) );
-ob_start();
-$plugin_under_test->legacy_plugin_conflict_notice();
-$legacy_notice = ob_get_clean();
-$assert( 'Administrator sees old-plugin shortcode collision warning',
-    false !== strpos( $legacy_notice, 'notice-warning' ) &&
-    false !== strpos( $legacy_notice, '[archives]' ) &&
-    false !== strpos( $legacy_notice, '[arcpromat]' ) &&
-    false !== strpos( $legacy_notice, 'deactivate Annual Archive' ) );
-wp_set_current_user( 0 );
-ob_start();
-$plugin_under_test->legacy_plugin_conflict_notice();
-$unauthorized_notice = ob_get_clean();
-$assert( 'Predecessor conflict notice is restricted to plugin managers', '' === $unauthorized_notice );
-wp_set_current_user( 1 );
-update_option( 'active_plugins', $original_plugin_activation );
+$plugin_under_test->admin_init();
+update_option( 'chronoarchive_options', array(
+    'custom_css' => $historic_css,
+    'custom_css_approved' => '1',
+    'default_type' => 'weekly',
+) );
+$live_options = get_option( 'chronoarchive_options' );
+$assert( 'Settings API drops removed CSS keys from live storage',
+    'weekly' === $live_options['default_type'] &&
+    ! array_key_exists( 'custom_css', $live_options ) &&
+    ! array_key_exists( 'custom_css_approved', $live_options ) );
+$assert( 'Saving live settings preserves the original option for rollback',
+    $historic_css === get_option( 'WP_ChronoArchive_options' )['custom_css'] );
+delete_option( 'chronoarchive_options' );
 
 delete_option( 'WP_ChronoArchive_options' );
 wp_set_current_user( 0 );
@@ -1104,7 +1083,7 @@ if ( ! is_wp_error( $editor_id ) ) {
         false === stripos( $contributor_html, 'onclick=' ) &&
         false === stripos( $contributor_html, 'onerror=' ) );
     // Exercise the same allowlist in a contributor context.
-    foreach ( array( 'archives', 'arcpromat', 'chronoarchive' ) as $contributor_alias ) {
+    foreach ( array( 'chronoarchive' ) as $contributor_alias ) {
         $contributor_shortcode = '[' . $contributor_alias . ' tag=\'ul data-ca-probe="marker"\' limit=\'2\']';
         $contributor_output = do_shortcode( $contributor_shortcode );
         $assert( 'Contributor role cannot inject shortcode tag attribute (' . $contributor_alias . ')',
@@ -1135,7 +1114,7 @@ $assert( 'CVE class: malicious dropdown keeps accessible text label',
     false !== strpos( $cve_select, 'screen-reader-text' ) &&
     false !== strpos( $cve_select, '<option value="">' ) );
 
-$cve_direct = WP_Plugin_ChronoArchive::wp_get_archives_advanced( array(
+$cve_direct = ChronoArchive_Plugin::wp_get_archives_advanced( array(
     'type'   => 'yearly',
     'limit'  => 2,
     'echo'   => 0,

@@ -96,7 +96,7 @@ jobs:
           php /tmp/wp-cli.phar eval-file \
             "$PWD"/tests/wp-integration.php \
             --path=/tmp/chrono-wp
-      - name: Audit persisted shortcode, legacy widget and CSS XSS paths
+      - name: Verify persisted shortcode and widget rendering and retired CSS
         run: |
           php /tmp/wp-cli.phar eval-file \
             "$PWD"/tests/wp-stored-xss-audit.php \
@@ -130,7 +130,7 @@ jobs:
             sleep 0.5
           done
 
-          week_url='http://127.0.0.1:8093/?year=2019&chrono_week=2019-12-30'
+          week_url='http://127.0.0.1:8093/?year=2019&chronoarchive_week=2019-12-30'
           week_code=$(curl --silent --show-error --max-time 20 \
             --output /tmp/chrono-week.html --write-out '%{http_code}' "$week_url")
           echo "Cross-year weekly archive HTTP status: $week_code"
@@ -159,7 +159,7 @@ jobs:
           "${wpcli[@]}" option update start_of_week 1
           echo 'PASS: corrupt start_of_week=7 still serves Monday cross-year archive'
 
-          invalid_url='http://127.0.0.1:8093/?year=2024&chrono_week=2024-02-31'
+          invalid_url='http://127.0.0.1:8093/?year=2024&chronoarchive_week=2024-02-31'
           invalid_code=$(curl --silent --show-error --max-time 20 \
             --output /tmp/chrono-invalid.html --write-out '%{http_code}' "$invalid_url")
           echo "Invalid week HTTP status: $invalid_code"
@@ -170,7 +170,7 @@ jobs:
           fi
           echo 'PASS: invalid week gives 404 without unrelated archives'
 
-          decade_url='http://127.0.0.1:8093/?year=2010&decade=2010'
+          decade_url='http://127.0.0.1:8093/?year=2010&chronoarchive_decade=2010'
           decade_code=$(curl --silent --show-error --max-time 20 \
             --output /tmp/chrono-decade.html --write-out '%{http_code}' "$decade_url")
           echo "Valid decade HTTP status: $decade_code"
@@ -182,7 +182,7 @@ jobs:
           fi
           echo 'PASS: valid decade excludes the next decade'
 
-          malformed_decade_url='http://127.0.0.1:8093/?year=2010&decade=2015'
+          malformed_decade_url='http://127.0.0.1:8093/?year=2010&chronoarchive_decade=2015'
           malformed_decade_code=$(curl --silent --show-error --max-time 20 \
             --output /tmp/chrono-invalid-decade.html --write-out '%{http_code}' "$malformed_decade_url")
           echo "Invalid decade HTTP status: $malformed_decade_code"
@@ -192,7 +192,7 @@ jobs:
           # The archive's actual plain-permalink href comes from WordPress
           # get_year_link(), which uses ?m=YYYY rather than ?year=YYYY.
           # Verify it does not incorrectly truncate cross-year/decade results.
-          plain_week_url='http://127.0.0.1:8093/?m=2019&chrono_week=2019-12-30'
+          plain_week_url='http://127.0.0.1:8093/?m=2019&chronoarchive_week=2019-12-30'
           plain_week_code=$(curl --silent --show-error --max-time 20 \
             --output /tmp/chrono-plain-week.html --write-out '%{http_code}' "$plain_week_url")
           test "$plain_week_code" = 200
@@ -200,7 +200,7 @@ jobs:
           grep -Fq 'CA HTTP Boundary Jan' /tmp/chrono-plain-week.html
           echo 'PASS: actual ?m=2019 weekly href includes both years'
 
-          plain_decade_url='http://127.0.0.1:8093/?m=2010&decade=2010'
+          plain_decade_url='http://127.0.0.1:8093/?m=2010&chronoarchive_decade=2010'
           plain_decade_code=$(curl --silent --show-error --max-time 20 \
             --output /tmp/chrono-plain-decade.html --write-out '%{http_code}' "$plain_decade_url")
           test "$plain_decade_code" = 200
@@ -231,28 +231,25 @@ jobs:
           <h2>Year dropdown</h2>
           [chronoarchive type="yearly" format="option" order="ASC" select_text="Select year"]
           <h2>Month dropdown</h2>
-          [archives type="monthly" format="option" order="ASC" select_text="Select month"]
-          <h2>Alias dropdown</h2>
-          [arcpromat type="yearly" format="option" order="ASC" select_text="Select archive"]
+          [chronoarchive type="monthly" format="option" order="ASC" select_text="Select month"]
+          <h2>Second year dropdown</h2>
+          [chronoarchive type="yearly" format="option" order="ASC" select_text="Select archive"]
           <h2>Archive container attribute regression</h2>
           <div id="chrono-xss-fixture">
-          [archives tag='ul data-ca-probe="marker"' limit='2']
-          [arcpromat tag='ul data-ca-probe="marker"' limit='2']
           [chronoarchive tag='ul data-ca-probe="marker"' limit='2']
-          [archives tag='ul data-ca-probe=marker' limit='2']
-          [arcpromat tag='ul data-ca-probe=marker' limit='2']
           [chronoarchive tag='ul data-ca-probe=marker' limit='2']
           </div>
+          <p id="chronoarchive-legacy-shortcodes">[archives] [arcpromat]</p>
+          <p id="chronoarchive-css-fixture">Archive appearance fixture</p>
           EOF
           page_id=$("${wpcli[@]}" post create --post_type=page \
             --post_title='ChronoArchive Browser QA' --post_status=publish \
             --post_content="$(cat /tmp/chrono-browser-qa-content.txt)" --porcelain)
           test -n "$page_id"
           echo "Disposable browser QA page ID: $page_id"
-          # Store unsanitized historic administrator CSS directly in this
-          # disposable test database to exercise the *output* boundary.
+          # Keep the old value in the database and verify it has no browser effect.
           "${wpcli[@]}" option update WP_ChronoArchive_options \
-            '{"custom_css":".chrono-css-check{color:navy}</style><script id=\"ca-admin-css-xss\">/* fixture */</script>","custom_css_approved":"1","use_cpt_archive":""}' \
+            '{"custom_css":"#chronoarchive-css-fixture{--chronoarchive-retired-test:legacy}","custom_css_approved":"1"}' \
             --format=json
           php -S 127.0.0.1:8093 -t /tmp/chrono-wp "$PWD/tests/ci-browser-router.php" \
             >/tmp/chrono-browser-server.log 2>&1 &
@@ -277,8 +274,17 @@ jobs:
           echo 'Browser QA: pretty permalink mode + live Settings API save'
           CHRONO_BROWSER_PAGE_ID="$page_id" \
             CHRONO_BROWSER_BASE='http://127.0.0.1:8093' \
+            CHRONO_BROWSER_SCREENSHOT="$RUNNER_TEMP/chronoarchive-settings.png" \
             CHRONO_BROWSER_TEST_SAVE='1' \
             node tests/browser-archive-qa.mjs
+
+      - name: Retain the updated settings screenshot
+        if: matrix.php == '8.4' && matrix.wp == 'latest'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: chronoarchive-settings-screenshot
+          path: ${{ runner.temp }}/chronoarchive-settings.png
+          if-no-files-found: error
 
       - name: Benchmark 3,000 synthetic posts on isolated latest WP / PHP 8.4
         if: matrix.php == '8.4' && matrix.wp == 'latest'
@@ -290,3 +296,18 @@ jobs:
           php /tmp/wp-cli.phar eval-file \
             "$PWD"/tests/wp-performance.php \
             --path=/tmp/chrono-wp
+
+      - name: Verify standard and must-use plugin asset locations
+        if: matrix.php == '8.4' && matrix.wp == 'latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          wpcli=(php /tmp/wp-cli.phar --path=/tmp/chrono-wp)
+          "${wpcli[@]}" eval-file "$PWD/tests/wp-asset-urls.php" standard
+          "${wpcli[@]}" plugin deactivate chronoarchive
+          mu_plugins=$("${wpcli[@]}" eval 'echo WPMU_PLUGIN_DIR;')
+          test "$mu_plugins" = '/tmp/chrono-wp/wp-content/mu-plugins'
+          mkdir -p "$mu_plugins"
+          unzip -q /tmp/chronoarchive-ci.zip -d "$mu_plugins"
+          printf '%s\n' '<?php require __DIR__ . "/chronoarchive/chronoarchive.php";' > "$mu_plugins/chronoarchive-fixture-loader.php"
+          "${wpcli[@]}" eval-file "$PWD/tests/wp-asset-urls.php" must-use

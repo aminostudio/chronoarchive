@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.1
+
+- Retire the custom CSS editor and CSS output. Preserve historical values for manual recovery and rollback.
+- Retire shared shortcode aliases, prefix plugin-specific hooks and settings, and retain existing classic widgets.
+- Resolve script and stylesheet URLs from the main plugin file in both standard and must-use directories.
+- Set the WordPress.org contributor to `aminostudiofr`.
+
 ## 2.1.0
 
 - Replace direct archive SQL with paginated native WP_Query and retain native post restrictions.

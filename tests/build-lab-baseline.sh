@@ -3,10 +3,10 @@
 set -euo pipefail
 
 baseline=$1
-beta=$2
+version=$2
 output=$3
-case "$beta" in
-    beta1)
+case "$version" in
+    2.1.0-beta1)
         python3 - "$baseline" "$output" <<'PY'
 from pathlib import Path
 import re
@@ -26,11 +26,15 @@ with ZipFile(output, "w") as archive:
         archive.writestr(entry, (source / name).read_bytes(), ZIP_DEFLATED, compresslevel=9)
 PY
         ;;
-    beta2|beta3)
+    2.1.0-beta2|2.1.0-beta3)
         python3 "$baseline/scripts/build-lab-zip.py" --output "$output"
         ;;
+    2.1.0)
+        python3 "$baseline/scripts/build-wporg-zip.py" --release --output "$output"
+        printf '%s  %s\n' '2eb8e8fe52c8dcad6f744624e3e410c59b090abad80179a551b6a78d16a3d037' "$output" | sha256sum --strict -c
+        ;;
     *)
-        printf 'Unknown LAB baseline: %s\n' "$beta" >&2
+        printf 'Unknown transition baseline: %s\n' "$version" >&2
         exit 1
         ;;
 esac

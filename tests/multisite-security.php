@@ -46,32 +46,28 @@ if ( null === $subsite_id ) {
 $super_id = 1;
 $check( 'Network super administrator is configured', is_super_admin( $super_id ) );
 
-$plugin = new WP_Plugin_ChronoArchive();
-$main_css = '.main-site{color:navy}';
-update_option( 'WP_ChronoArchive_options', array(
+global $chronoarchive_plugin;
+$plugin = $chronoarchive_plugin;
+$main_css = '.main-site-fixture { color: navy; }';
+$main_options = array(
     'custom_css' => $main_css,
     'custom_css_approved' => '1',
     'default_format' => 'option',
     'default_select_text' => 'Main site selector',
-) );
+);
+update_option( 'WP_ChronoArchive_options', $main_options );
 $plugin->_set_options();
-$check( 'Main site uses its own shortcode defaults', false !== strpos(
-    do_shortcode( '[chronoarchive]' ), 'Main site selector'
-) );
-switch_to_blog( $subsite_id );
-$check( 'Switching sites does not copy main site options or CSS approval',
-    '' === $plugin->options['custom_css'] &&
-    '' === $plugin->options['custom_css_approved'] &&
-    false === strpos( do_shortcode( '[chronoarchive]' ), '<select' ) );
-$plugin->plugin_enqueue_styles();
-$check( 'Switched subsite does not enqueue the main site CSS',
-    ! wp_style_is( 'chronoarchive-custom', 'enqueued' ) );
-restore_current_blog();
-$check( 'Restoring the main site reloads its own defaults and CSS',
-    $main_css === $plugin->options['custom_css'] &&
-    '1' === $plugin->options['custom_css_approved'] &&
+$check( 'Main site loads its own historical shortcode defaults',
     false !== strpos( do_shortcode( '[chronoarchive]' ), 'Main site selector' ) );
-delete_option( 'WP_ChronoArchive_options' );
+$check( 'Old approved CSS is absent from the main site runtime options',
+    ! array_key_exists( 'custom_css', $plugin->options ) &&
+    ! array_key_exists( 'custom_css_approved', $plugin->options ) );
+switch_to_blog( $subsite_id );
+$check( 'Switching sites does not copy main site defaults',
+    false === strpos( do_shortcode( '[chronoarchive]' ), '<select' ) );
+restore_current_blog();
+$check( 'Restoring the main site reloads its own defaults',
+    false !== strpos( do_shortcode( '[chronoarchive]' ), 'Main site selector' ) );
 
 $subadmin = wp_insert_user( array(
     'user_login' => 'ca_ci_subadmin',
@@ -91,87 +87,53 @@ wp_set_current_user( $subadmin );
 $check( 'Subsite administrator can manage options', current_user_can( 'manage_options' ) );
 $check( 'Subsite administrator cannot edit unfiltered CSS', ! current_user_can( 'edit_css' ) );
 
-$legacy_css = '.legacy{color:teal}';
-update_option( 'ChronoArchiveoptions', array(
-    'custom_css' => $legacy_css,
-    'use_cpt_archive' => '1',
-) );
+$legacy_css = '.subsite-fixture { color: teal; }';
+$legacy_options = array( 'custom_css' => $legacy_css, 'use_cpt_archive' => '1' );
+update_option( 'ChronoArchiveoptions', $legacy_options );
 $plugin->_set_options();
-$plugin->plugin_enqueue_styles();
-$check( 'Legacy unapproved network CSS is not loaded',
-    ! wp_style_is( 'chronoarchive-custom', 'enqueued' ) );
+$check( 'The subsite retains non-CSS settings from its old option key',
+    '1' === $plugin->options['use_cpt_archive'] && ! array_key_exists( 'custom_css', $plugin->options ) );
 
-$submitted = $plugin->sanitize_settings( array(
-    'custom_css' => '.untrusted{background:url(https://other.invalid/path)}',
+$plugin->admin_init();
+$submission = array(
+    'custom_css' => '.review-fixture { color: red; }',
     'custom_css_approved' => '1',
-    'use_cpt_archive' => '',
-) );
-$check( 'Subsite admin cannot change previously stored CSS',
-    $legacy_css === $submitted['custom_css'] );
-$check( 'Subsite admin cannot forge CSS approval',
-    '' === $submitted['custom_css_approved'] );
-$check( 'Non-CSS options remain editable',
-    '' === $submitted['use_cpt_archive'] );
-update_option( 'WP_ChronoArchive_options', $submitted );
-$check( 'First save preserves CSS loaded from the historic option key',
-    $legacy_css === get_option( 'WP_ChronoArchive_options' )['custom_css'] );
-
+    'default_select_text' => 'Subsite selector',
+    'default_format' => 'option',
+);
+update_option( 'chronoarchive_options', $submission );
+$stored = get_option( 'chronoarchive_options' );
+$check( 'Subsite administrator can save display options but cannot save CSS',
+    'Subsite selector' === $stored['default_select_text'] &&
+    ! array_key_exists( 'custom_css', $stored ) &&
+    ! array_key_exists( 'custom_css_approved', $stored ) );
+$check( 'Saving defaults preserves the historical option for recovery',
+    $legacy_options === get_option( 'ChronoArchiveoptions' ) );
 ob_start();
 $plugin->options_page();
 $settings = ob_get_clean();
-$check( 'Subsite admin sees CSS setting disabled',
-    false !== strpos( $settings, 'chronoarchive-custom-css' ) &&
-    false !== strpos( $settings, 'disabled=' ) );
-
+$check( 'Subsite admin sees native CSS guidance and no retired editor',
+    false !== strpos( $settings, 'Additional CSS' ) &&
+    false === strpos( $settings, $legacy_css ) &&
+    false === strpos( $settings, 'chronoarchive-custom-css' ) );
 wp_set_current_user( $super_id );
-$check( 'Super admin may edit CSS', current_user_can( 'edit_css' ) );
-
-// Network-active Annual Archive is a distinct collision case from a
-// single-site activation. Simulate it in disposable CI and restore the
-// network activation record immediately afterwards.
-$existing_network_plugins = get_site_option( 'active_sitewide_plugins', array() );
-$existing_network_plugins = is_array( $existing_network_plugins ) ? $existing_network_plugins : array();
-ob_start();
-$plugin->legacy_plugin_conflict_notice();
-$no_network_conflict = ob_get_clean();
-$check( 'No network predecessor notice without a collision', '' === $no_network_conflict );
-$simulated_network_plugins = $existing_network_plugins;
-$simulated_network_plugins['anual-archive/annual_archive.php'] = time();
-update_site_option( 'active_sitewide_plugins', $simulated_network_plugins );
-ob_start();
-$plugin->legacy_plugin_conflict_notice();
-$network_conflict = ob_get_clean();
-$check( 'Super admin sees network-wide legacy shortcode conflict',
-    false !== strpos( $network_conflict, 'notice-warning' ) &&
-    false !== strpos( $network_conflict, '[archives]' ) &&
-    false !== strpos( $network_conflict, '[arcpromat]' ) );
-update_site_option( 'active_sitewide_plugins', $existing_network_plugins );
-
-$approved = $plugin->sanitize_settings( array(
-    'custom_css' => '.reviewed{color:navy}',
-    'use_cpt_archive' => '1',
-) );
-$check( 'Super admin authorizes reviewed CSS', '1' === $approved['custom_css_approved'] );
-update_option( 'WP_ChronoArchive_options', $approved );
-$plugin->_set_options();
-$plugin->plugin_enqueue_styles();
-$css = wp_styles()->get_data( 'chronoarchive-custom', 'after' );
-$check( 'Approved network CSS is delivered via the Styles API',
-    is_array( $css ) && false !== strpos( implode( "\n", $css ), '.reviewed' ) );
-
-wp_set_current_user( $subadmin );
-$forged = $plugin->sanitize_settings( array(
-    'custom_css' => '.override{color:red}',
-    'custom_css_approved' => '',
-    'use_cpt_archive' => '',
-) );
-$check( 'Later restricted save preserves CSS and approval',
-    $approved['custom_css'] === $forged['custom_css'] &&
-    '1' === $forged['custom_css_approved'] );
-
-delete_option( 'WP_ChronoArchive_options' );
-delete_option( 'ChronoArchiveoptions' );
+$check( 'Super administrator retains the WordPress edit_css capability', current_user_can( 'edit_css' ) );
+update_option( 'chronoarchive_options', array_merge( $submission, array( 'default_type' => 'monthly' ) ) );
+$stored = get_option( 'chronoarchive_options' );
+$check( 'Super administrator cannot add CSS to the plugin option either',
+    'monthly' === $stored['default_type'] && ! array_key_exists( 'custom_css', $stored ) );
+$check( 'New option takes precedence over historical defaults',
+    false !== strpos( do_shortcode( '[chronoarchive]' ), 'Subsite selector' ) );
+do_action( 'wp_enqueue_scripts' );
+$check( 'No retired stylesheet is registered on the subsite',
+    ! wp_style_is( 'chronoarchive-custom', 'registered' ) );
 restore_current_blog();
+$check( 'Saving settings in the subsite leaves the main site row intact',
+    $main_options === get_option( 'WP_ChronoArchive_options' ) &&
+    false !== strpos( do_shortcode( '[chronoarchive]' ), 'Main site selector' ) );
+do_action( 'wp_enqueue_scripts' );
+$check( 'No retired stylesheet is registered on the main site',
+    ! wp_style_is( 'chronoarchive-custom', 'registered' ) );
 
 printf( "\nMultisite authorization: %d passed, %d failed.\n", $passes, $failures );
 exit( $failures ? 1 : 0 );

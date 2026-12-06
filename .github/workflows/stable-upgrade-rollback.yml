@@ -14,18 +14,20 @@ concurrency:
 jobs:
   upgrade:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
-    name: 2.1.0-${{ matrix.beta }} → stable → 2.1.0-${{ matrix.beta }}
+    name: ${{ matrix.version }} → candidate → ${{ matrix.version }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Imported LAB beta1 and the documented beta2/beta3 package builds.
-          - beta: beta1
+          # The published-for-review 2.1.0 ZIP and the three pinned LAB sources.
+          - version: 2.1.0
+            ref: a1e0e36da4a97a8aee8640bfeace7aa7e9642695
+          - version: 2.1.0-beta1
             ref: e726b6cf3fdfeba602a007f6d15bf4e47e2db5f9
-          - beta: beta2
+          - version: 2.1.0-beta2
             ref: 1bfc329bb736137cc7082183c13ab5d271c4837b
-          - beta: beta3
+          - version: 2.1.0-beta3
             ref: c3fa883eaf2218609607ede378b0e4607f6d8d8e
     services:
       mariadb:
@@ -44,27 +46,29 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ matrix.ref }}
           path: lab-baseline
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
           extensions: mysqli, mbstring, zip, dom
           coverage: none
-      - name: Build exact stable ZIP and pinned LAB baseline
+      - name: Build exact stable ZIP and pinned baseline
         shell: bash
         env:
-          BETA: ${{ matrix.beta }}
-          BETA_REF: ${{ matrix.ref }}
+          BASELINE_VERSION: ${{ matrix.version }}
+          BASELINE_REF: ${{ matrix.ref }}
         run: |
           set -euo pipefail
-          test "$(git -C lab-baseline rev-parse HEAD)" = "$BETA_REF"
+          test "$(git -C lab-baseline rev-parse HEAD)" = "$BASELINE_REF"
           echo "Stable commit: $(git rev-parse HEAD)"
-          echo "LAB baseline source: $BETA_REF"
-          python3 scripts/build-wporg-zip.py --release --output "$RUNNER_TEMP/chronoarchive-2.1.0.zip"
-          bash tests/build-lab-baseline.sh lab-baseline "$BETA" "$RUNNER_TEMP/chronoarchive-lab.zip"
+          echo "Baseline source: $BASELINE_REF"
+          python3 scripts/build-wporg-zip.py --release --output "$RUNNER_TEMP/chronoarchive-candidate.zip"
+          bash tests/build-lab-baseline.sh lab-baseline "$BASELINE_VERSION" "$RUNNER_TEMP/chronoarchive-baseline.zip"
       - name: Install disposable WordPress on MariaDB
         shell: bash
         run: |
@@ -82,11 +86,12 @@ jobs:
           "${wp[@]}" core version
           php -v
           "${wp[@]}" eval 'global $wpdb; echo $wpdb->db_server_info(), PHP_EOL;'
-      - name: Install LAB beta, upgrade to the stable ZIP, and restore the beta
+      - name: Install baseline, upgrade to the stable ZIP, and roll back
         shell: bash
         env:
-          BETA: ${{ matrix.beta }}
+          BASELINE_VERSION: ${{ matrix.version }}
         run: |
           bash tests/test-stable-upgrade-rollback.sh "$RUNNER_TEMP/chrono-upgrade" \
-            "$RUNNER_TEMP/wp-cli.phar" "$RUNNER_TEMP/chronoarchive-2.1.0.zip" \
-            "$RUNNER_TEMP/chronoarchive-lab.zip" "$BETA"
+            "$RUNNER_TEMP/wp-cli.phar" "$RUNNER_TEMP/chronoarchive-candidate.zip" \
+            "$RUNNER_TEMP/chronoarchive-baseline.zip" "$BASELINE_VERSION" \
+            "$(sed -n 's/^Version: *//p' chronoarchive.php)"
