@@ -2,7 +2,7 @@
 Contributors: aminostudiofr
 Tags: archives, shortcode, widget, date archives, custom post types
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Stable tag: 2.1.1
 Requires PHP: 7.2
 License: GPLv2 or later
