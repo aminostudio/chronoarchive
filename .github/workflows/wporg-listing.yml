@@ -1,0 +1,88 @@
+name: Update WordPress.org listing
+
+# Documentation only. Does not publish a new version or change plugin code.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Commit listing documentation to SVN (unchecked = dry run)'
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chronoarchive-wordpress-org
+  cancel-in-progress: false
+
+jobs:
+  listing:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify published release and prepare documentation-only diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v svn >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends subversion
+          fi
+          version=$(sed -n 's/^Stable tag:[[:space:]]*//p' readme.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$version" = "$(sed -n 's/^Version:[[:space:]]*//p' chronoarchive.php)"
+          test "$(wc -c < readme.txt)" -lt 10000
+          url=https://plugins.svn.wordpress.org/chronoarchive
+          svn checkout --depth immediates "$url" "$RUNNER_TEMP/listing-svn"
+          cd "$RUNNER_TEMP/listing-svn"
+          svn update --set-depth infinity trunk
+          svn update --set-depth immediates tags
+          svn update --set-depth infinity "tags/$version"
+          test "$(sed -n 's/^Stable tag:[[:space:]]*//p' trunk/readme.txt)" = "$version"
+          test "$(sed -n 's/^Stable tag:[[:space:]]*//p' "tags/$version/readme.txt")" = "$version"
+          python3 "$GITHUB_WORKSPACE/scripts/build-wporg-zip.py" --release --output "$RUNNER_TEMP/listing-package.zip"
+          unzip -q "$RUNNER_TEMP/listing-package.zip" -d "$RUNNER_TEMP/listing-package"
+          # Both SVN copies must match all distributed files except the readme.
+          svn export --quiet trunk "$RUNNER_TEMP/listing-trunk"
+          svn export --quiet "tags/$version" "$RUNNER_TEMP/listing-tag"
+          diff -r --exclude=readme.txt "$RUNNER_TEMP/listing-package/chronoarchive" "$RUNNER_TEMP/listing-trunk"
+          diff -r --exclude=readme.txt "$RUNNER_TEMP/listing-package/chronoarchive" "$RUNNER_TEMP/listing-tag"
+          cp "$GITHUB_WORKSPACE/readme.txt" trunk/readme.txt
+          cp "$GITHUB_WORKSPACE/readme.txt" "tags/$version/readme.txt"
+          # Reject any unexpected working-copy change.
+          svn status | awk -v tag="tags/$version/readme.txt" '
+            NF && ($1 != "M" || ($2 != "trunk/readme.txt" && $2 != tag)) { bad=1 }
+            END { exit bad }'
+          svn diff --summarize
+          printf '%s\n' "$version" > "$RUNNER_TEMP/listing-version"
+
+      - name: Commit readme only
+        if: inputs.publish
+        shell: bash
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SVN_USERNAME" && test -n "$SVN_PASSWORD"
+          version=$(cat "$RUNNER_TEMP/listing-version")
+          cd "$RUNNER_TEMP/listing-svn"
+          if [[ -z "$(svn status)" ]]; then
+            echo "Listing already current."
+            exit 0
+          fi
+          svn commit trunk/readme.txt "tags/$version/readme.txt" -m "Refresh ChronoArchive listing documentation" --no-auth-cache --non-interactive --username "$SVN_USERNAME" --password "$SVN_PASSWORD"
+          svn cat "https://plugins.svn.wordpress.org/chronoarchive/tags/$version/readme.txt" > "$RUNNER_TEMP/listing-public.txt"
+          cmp "$GITHUB_WORKSPACE/readme.txt" "$RUNNER_TEMP/listing-public.txt"
+
+      - name: Confirm simulation
+        if: ${{ !inputs.publish }}
+        run: echo "Dry run complete. No SVN files committed."
