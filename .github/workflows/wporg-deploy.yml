@@ -1,0 +1,87 @@
+name: Publish ChronoArchive to WordPress.org
+
+# Deliberate manual gate: neither pushes, merges nor tags publish this plugin.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Stable version (for example 2.1.1)'
+        required: true
+        type: string
+      sha256:
+        description: 'SHA256 of the independently certified installable ZIP'
+        required: true
+        type: string
+      publish:
+        description: 'Commit to SVN (unchecked = dry run)'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chronoarchive-wordpress-org
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the selected main commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify the exact certified distribution
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          actual_version=$(sed -n 's/^Version:[[:space:]]*//p' chronoarchive.php)
+          [[ "$EXPECTED_VERSION" == "$actual_version" ]]
+          archive="$RUNNER_TEMP/chronoarchive-$EXPECTED_VERSION.zip"
+          python3 scripts/build-wporg-zip.py --release --output "$archive"
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$archive" | sha256sum --check --strict
+          unzip -t "$archive"
+          mkdir -p "$RUNNER_TEMP/chronoarchive-svn-build"
+          unzip -q "$archive" -d "$RUNNER_TEMP/chronoarchive-svn-build"
+          test -f "$RUNNER_TEMP/chronoarchive-svn-build/chronoarchive/chronoarchive.php"
+          command -v svn
+          svn list https://plugins.svn.wordpress.org/chronoarchive/tags/ > "$RUNNER_TEMP/chronoarchive-svn-tags.txt"
+          if grep -Fxq "$EXPECTED_VERSION/" "$RUNNER_TEMP/chronoarchive-svn-tags.txt"; then
+            echo "Refusing to overwrite an existing SVN version."
+            exit 1
+          fi
+
+      - name: Prepare or commit the certified package to SVN
+        uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2
+        with:
+          dry-run: ${{ !inputs.publish }}
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: chronoarchive
+          VERSION: ${{ inputs.version }}
+          BUILD_DIR: ${{ runner.temp }}/chronoarchive-svn-build/chronoarchive
+          ASSETS_DIR: .wordpress-org
+
+      - name: Verify the committed SVN tag
+        if: inputs.publish
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          url="https://plugins.svn.wordpress.org/chronoarchive/tags/$EXPECTED_VERSION"
+          svn export --quiet "$url" "$RUNNER_TEMP/chronoarchive-svn-verification"
+          diff -r "$RUNNER_TEMP/chronoarchive-svn-build/chronoarchive" "$RUNNER_TEMP/chronoarchive-svn-verification"
+          echo "SVN tag matches the certified ZIP contents."
