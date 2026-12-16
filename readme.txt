@@ -143,6 +143,13 @@ Multisite permissions and site-specific settings are included in the automated t
 
 Contact Amino Studio privately through https://aminostudio.fr/ instead of posting vulnerability details in a public forum. See SECURITY.md in the project repository.
 
+== Screenshots ==
+
+1. Settings dashboard: configure global defaults and access the shortcode tools in one place.
+2. Live shortcode builder: generate a weekly archive dropdown with post counts and copy the shortcode.
+3. Ready-made shortcode presets and supported attribute reference.
+4. Live demonstration of all seven archive modes and dropdown navigation, rendered with real WordPress content. The purple presentation uses site-specific CSS; ChronoArchive inherits your theme's styling.
+
 == Changelog ==
 
 = 2.1.1 =
